@@ -89,16 +89,19 @@ function mixer(ctx){
       smooth(vol.gain,level,.085);smooth(tone.frequency,hz);smooth(src.playbackRate,rate);
     };
   }
-  // Five uneven exhaust pulses per two crank revolutions, recorded into a seamless idle cycle.
-  const motor=buffer(2,t=>{
-    const phase=t*37.5+.019*Math.sin(t*Math.PI*4)+.007*Math.sin(t*Math.PI*11);
-    const p=(phase%1)*Math.PI*2;
-    const strength=[1,.85,.96,.78,.9][Math.floor(phase)%5];
-    const growl=.48*Math.sin(p)+.36*Math.sin(2*p+.6)+.28*Math.sin(3*p+.34)+.18*Math.sin(5*p+.75);
-    const fire=Math.exp(-p*1.25)*(.6*Math.sin(p*12)+.43*Math.sin(p*21)+.22*(Math.random()-.5));
-    return Math.tanh(1.7*strength*(growl+fire))*.8;
+  // At 960 rpm the five cylinders fire 40 times per second.
+  const firingOrder = [1,.78,.91,.85,.96];
+  const motor=buffer(1,t=>{
+    const phase=t*40+.025*Math.sin(t*2*Math.PI*2);
+    const pulse=phase%1, p=pulse*2*Math.PI;
+    const body=.65*Math.sin(p)+.27*Math.sin(2*p+.35)+.14*Math.sin(3*p);
+    const edge=Math.sin(Math.PI*pulse)**2*Math.exp(-pulse*5);
+    const bark=5.1*edge*(Math.sin(7*p+.45)+.49*Math.sin(13*p)+.19*Math.sin(19*p));
+    return Math.tanh(1.28*firingOrder[Math.floor(phase)%5]*(body+bark))*.82;
   });
   const exhaust=gain(cabin),tone=filter(exhaust,'lowpass',490),engine=loop(tone,motor);
+  const raspGain=gain(cabin),rasp=filter(raspGain,'bandpass',980,.83);
+  engine.connect(rasp);
   const air=noise(cabin,690,1.3),roll=noise(cabin,370,.72),wind=noise(cabin,255,.55);
   const grit=noise(cabin,1600,.65,buffer(2,t=>(Math.random()*2-1)*(.24+.76*Math.random()**10)));
   const skid=noise(cabin,1100,6),brake=noise(cabin,1590,12);
@@ -157,12 +160,14 @@ function mixer(ctx){
       previous=v;
       const rpm=tach.rpm;
       boost=tach.boost;
-      if((previousGas&&!gas||gear>old)&&rpm>3050){
+      const lifted = previousGas>.55 && gas<.15;
+      if((lifted||gear>old)&&rpm>3050){
         const env=gain(cabin),source=ctx.createBufferSource(),f=filter(env,'bandpass',3400,1.1);
         source.buffer=hiss;source.connect(f);source.start(time);source.stop(time+.32);
-        env.gain.linearRampToValueAtTime(.085+.12*boost,time+.018);
+        env.gain.linearRampToValueAtTime(.048+.074*boost,time+.018);
         env.gain.exponentialRampToValueAtTime(.0001,time+.31);
         f.frequency.exponentialRampToValueAtTime(930,time+.28);
+        if (lifted && rpm>3900) knock(.18 + .14*boost);
       }
       previousGas=gas;
       smooth(whistle.gain,.006*boost);smooth(turbo.frequency,880+1580*boost,.16);
@@ -171,13 +176,15 @@ function mixer(ctx){
       const weights=[1-middle,middle-high,high];
       recordings.forEach(({src,volume,rpm:base},i)=>{
         smooth(src.playbackRate,Math.max(.32,rpm/base),.048);
-        smooth(volume.gain,Math.sqrt(weights[i])*(.133+gas*.155+.079*boost)*Math.min(1,rpm/2100),.054);
+        smooth(volume.gain,Math.sqrt(weights[i])*(.09+gas*.105+.044*boost)*Math.min(1,rpm/2100),.054);
       });
       smooth(car.gain,1,.13);smooth(cabin.frequency,fp?2050:9100);
-      smooth(engine.playbackRate,rpm/900,.088);
-      smooth(tone.frequency,270+rpm*.1+gas*660);
-      smooth(exhaust.gain,recordings.length?.039+.017*gas:.069+.058*gas+.04*speed);
-      air(.083*gas,410+rpm*.144);
+      smooth(engine.playbackRate,rpm/960,.058);
+      smooth(tone.frequency,300+rpm*.054+gas*210);
+      smooth(exhaust.gain,.113+.102*gas+.017*speed);
+      smooth(rasp.frequency,490+rpm*.165);
+      smooth(raspGain.gain,(.014+.094*gas)*Math.min(1,rpm/2500));
+      air(.047*gas,410+rpm*.144);
       wind(.49*speed**1.5,220+speed*220);
       roll((grass?.23:.15)*Math.min(1,v/14),grass?210:390+speed*180);
       grit((loose?.39:grass?.18:0)*Math.min(1,v/10),grass?900:1890,.64+speed);

@@ -4,6 +4,41 @@ const {clamp,lerp}=T.MathUtils;
 const element=id=>document.getElementById(id);
 
 const axleFront=1.104,axleRear=1.104,trackHalf=.8145,wheelRadius=.3148;
+const physicsStep=1/90, gravity=9.81;
+const wheelContacts=[
+  [axleFront,-trackHalf],[axleFront,trackHalf],[-axleRear,-trackHalf],[-axleRear,trackHalf]
+];
+
+function settleSuspension(state, height, pitch, roll, dt) {
+  const groundRate=clamp((height-state.ground)/dt,-18,18);
+  state.ground=height;
+  state.groundRate=lerp(state.groundRate,groundRate,1-Math.exp(-dt*12));
+  let impact=0;
+  if(state.airborne){
+    state.velocity-=gravity*dt;
+    state.y+=state.velocity*dt;
+    if(state.y<=height){
+      impact=Math.max(0,groundRate-state.velocity);
+      state.y=height;
+      state.velocity=Math.max(groundRate-impact*.28,-5);
+      state.airborne=false;
+    }
+  }else{
+    const spring=(height-state.y)*115+(state.groundRate-state.velocity)*17;
+    state.velocity+=clamp(spring,-gravity,45)*dt;
+    state.y+=state.velocity*dt;
+    if(state.y<height-.20){
+      state.y=height-.20;
+      state.velocity=Math.max(state.velocity,Math.min(groundRate,14));
+    }
+    if(state.y-height>.38&&state.velocity>groundRate+.5)state.airborne=true;
+  }
+  const damping=1-Math.exp(-dt*(state.airborne?1.7:8.5));
+  state.pitch=lerp(state.pitch,state.airborne?-.14:pitch,damping);
+  state.roll=lerp(state.roll,state.airborne?0:roll,damping);
+  return impact;
+}
+
 function rallyCar(){
   const axleFront=1.11,axleRear=1.11,trackHalf=.839,wheelRadius=.337;
   const car=new T.Group(),shell=new T.Group(),wheels=[];
@@ -126,12 +161,13 @@ function rallyCar(){
   const cockpit=buildCockpit(car,block,part,trim,black,silver,white,gold);
   const shadow=part(car,new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x101615,transparent:true,opacity:.46,depthWrite:false}),0,.051,0);
   shadow.rotation.x=-Math.PI/2;shadow.scale.set(1.09,2.19,1);
-  return {car,shell,wheels,brake,cockpit};
+  return {car,shell,wheels,brake,cockpit,shadow};
 }
-export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots,lodge,trees,barriers,groundHeight,nearestRoad,waterHeight,outside,eye,look,select,renderer,loader}){
+export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots,lodge,trees,barriers,population,groundHeight,nearestRoad,waterHeight,outside,eye,look,select,renderer,loader}){
   const fallback=rallyCar(),car=fallback.car,cockpit=fallback.cockpit,oldShell=fallback.shell,oldWheels=fallback.wheels,oldBrake=fallback.brake;
+  const shadow=fallback.shadow;
   let shell=oldShell,wheels=oldWheels,brake=oldBrake,s1Root=null,usingS1=false;
-  scene.add(car);car.visible=false;
+  scene.add(car,shadow);car.visible=shadow.visible=false;
   const obstacles=new Map(),key=(x,z)=>Math.floor(x/12)+','+Math.floor(z/12);
   for(const {x,z,r} of barriers){
     const id=key(x,z);
@@ -159,6 +195,8 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
         for(const tip of [-1.12,0,1.12]){
           const px=x+dx-Math.sin(yaw)*tip-a.x,pz=z+dz-Math.cos(yaw)*tip-a.z;
           const t=clamp((px*vx+pz*vz)/(vx*vx+vz*vz),0,1);
+          const railY=lerp(a.y,b.y,t);
+          if(suspension.y>railY+1.05||suspension.y<railY-1.6)continue;
           const nx=px-vx*t,nz=pz-vz*t,d=Math.hypot(nx,nz);
           if(d>=1.02||d<.001)continue;
           dx+=nx*(1.021-d)/d;dz+=nz*(1.021-d)/d;
@@ -185,23 +223,49 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
     }
     return false;
   }
+  function occupiedByActor(x,z,y){
+    return population.some(other=>Math.abs(other.y-y)<1.55 && (other.x-x)**2+(other.z-z)**2<(other.r+.76)**2);
+  }
   let destination=null;
-  let active=false, x,z,yaw,camYaw,speed=0,slip=0,steer=0,acc=0,travel=0,distance=0,bodyY=0,pitch=0,roll=0,positioned=false;
+  let active=false, x,z,yaw,camYaw,camHeight,camRange,speed=0,slip=0,steer=0,acc=0,travel=0,distance=0,positioned=false;
+  const suspension={y:0,velocity:0,ground:0,groundRate:0,pitch:0,roll:0,airborne:false};
+  const previous={x:0,z:0,yaw:0,y:0,pitch:0,roll:0,travel:0};
+  const contacts=new Float32Array(4);
+  let grade=0, surfaceGrip=1;
   const held=new Set(),down=code=>Number(held.has(code));
-  function sample(x,z,exact=false){
+  function sample(x,z){
     const road=nearestRoad(x,z,12);
-    if(road && road.distance<=road.width*.5){
-      const base=road.y+(road.bridge?.1:.025);
-      return {y:exact?pavement(x,z,base):base,surface:road.bridge?'Brücke':road.dirt?'Schotter':'Asphalt',grip:road.dirt?.69:1,bridge:road.bridge};
-    }
-    const ground = groundHeight(x,z);
-    if (road?.outer && road.distance < road.width / 2 + (road.dirt ? 1.65 : 4.5)) {
-      const shoulder = road.distance - road.width / 2;
-      const blend = T.MathUtils.smoothstep(shoulder, 0, road.dirt ? 1.65 : 4.5);
-      const y = lerp(road.y, ground, blend);
-      return {y:exact ? pavement(x,z,y) : y,surface:'Schotter',grip:.56};
+    const ground=groundHeight(x,z);
+    if(road){
+      const shoulder=road.distance-road.width*.5;
+      const influence=1-T.MathUtils.smoothstep(shoulder,-.65,road.dirt?2.3:3.1);
+      if(influence>0){
+        const roadHeight=pavement(x,z,road.y+(road.bridge?.09:.015));
+        const roadGrip=road.bridge ? 1 : road.surfaceGrip?.(x,z,road.y) ?? (road.dirt ? .69 : 1);
+        const y=road.bridge&&shoulder>0 ? ground : lerp(ground,roadHeight,influence);
+        const surface=shoulder<=0 ? (road.bridge?'Brücke':road.dirt?'Schotter':'Asphalt') : influence>.34?'Schotter':'Wiese';
+        return {y,surface,grip:lerp(.42,roadGrip,influence),bridge:road.bridge&&shoulder<=0};
+      }
     }
     return {y:ground,surface:'Wiese',grip:.42};
+  }
+  function measureGround(){
+    const sin=Math.sin(yaw),cos=Math.cos(yaw);
+    let grip=0;
+    for(let i=0;i<4;i++){
+      const [f,r]=wheelContacts[i];
+      const contact=sample(x-sin*f+cos*r,z-cos*f-sin*r);
+      contacts[i]=contact.y;
+      grip+=contact.grip;
+    }
+    const front=(contacts[0]+contacts[1])*.5,rear=(contacts[2]+contacts[3])*.5;
+    const cross=(contacts[1]+contacts[3]-contacts[0]-contacts[2])*.5;
+    return {height:(front+rear)*.5,slope:(front-rear)/(axleFront+axleRear),
+      roll:clamp(Math.atan2(cross,2*trackHalf),-.32,.32),grip:grip*.25};
+  }
+  function rememberPose(){
+    previous.x=x;previous.z=z;previous.yaw=yaw;previous.travel=travel;
+    previous.y=suspension.y;previous.pitch=suspension.pitch;previous.roll=suspension.roll;
   }
   const tach={rpm:1020,gear:1,boost:0};
   let fp=false,steeringInput=0,yawRate=0,skid=0,load=0,drift=0;
@@ -268,19 +332,26 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
   }
   function stop(){
     audio.stop();mode(false);fx.reset();steeringInput=yawRate=skid=drift=0;
-    held.clear();speed=slip=steer=0;active=false;car.visible=false;
+    held.clear();speed=slip=steer=0;active=false;car.visible=shadow.visible=false;
     document.body.classList.remove('driving');
   }
   function spawn(road,index){
     const p=road.points[index],a=road.points[Math.max(index-1,0)],b=road.points[Math.min(index+1,road.points.length-1)];
-    x=p.x;z=p.z;bodyY=p.y;yaw=camYaw=Math.atan2(a.x-b.x,a.z-b.z);
+    x=p.x;z=p.z;yaw=camYaw=Math.atan2(a.x-b.x,a.z-b.z);
+    const support=measureGround();
+    grade=support.slope;surfaceGrip=support.grip;
+    Object.assign(suspension,{y:support.height,ground:support.height,velocity:0,groundRate:0,
+      pitch:clamp(Math.atan(grade),-.48,.48),roll:support.roll,airborne:false});
+    camHeight=suspension.y;camRange=7.6;
+    for(const w of wheels){w.suspension=0;w.lastTravel=travel;}
     tach.rpm=1020;tach.gear=1;tach.boost=0;
-    fx.reset();steeringInput=yawRate=skid=load=drift=0;speed=slip=steer=acc=roll=pitch=0;positioned=true;
+    fx.reset();steeringInput=yawRate=skid=load=drift=0;speed=slip=steer=acc=0;positioned=true;
+    rememberPose();
   }
   function jump(tx,tz){
     let best=Infinity,route,index;
     for(const road of roads)road.points.forEach((p,i)=>{
-      const d=(p.x-tx)**2+(p.z-tz)**2;
+      const d=(p.x-tx)**2+(p.z-tz)**2+(occupiedByActor(p.x,p.z,p.y)?2500:0);
       if(d<best){best=d;route=road;index=i;}
     });
     spawn(route,index);draw(1);
@@ -289,18 +360,18 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
     audio.start();
     if(destination){jump(destination.x,destination.z);destination=null;}
     else if(!positioned)jump(122,385);
-    active=true;car.visible=true;document.body.classList.add('driving');
+    active=true;car.visible=shadow.visible=true;document.body.classList.add('driving');
     document.activeElement?.blur();draw(1);
   }
   function step(dt){
-    const s=sample(x,z), throttle=down('KeyW')-down('KeyS'),hand=down('Space');
+    rememberPose();
+    const throttle=down('KeyW')-down('KeyS'),hand=down('Space');
     const turn=down('KeyA')-down('KeyD');
     const v=Math.abs(speed);
-    const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw);
-    const slope=(sample(x+forwardX,z+forwardZ).y-sample(x-forwardX,z-forwardZ).y)*.5;
+    const grounded=!suspension.airborne;
     const braking=throttle*speed<-.3;
     const gas=braking?0:Math.abs(throttle);
-    const handbrake = hand * clamp((speed - 2) / 5, 0, 1);
+    const handbrake = Number(grounded)*hand * clamp((speed - 2) / 5, 0, 1);
     drift = lerp(drift, handbrake, 1 - Math.exp(-dt * (hand ? 17 : 8)));
     const countersteering = turn * steeringInput < 0;
     steeringInput = lerp(steeringInput, turn, 1 - Math.exp(-dt * (countersteering ? 22 : 14)));
@@ -308,12 +379,12 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
 
     // The handbrake loosens the rear while the front wheels retain steering authority.
     const demand = braking ? 14.5 : throttle < 0 ? 6.2 : Math.min(12.2, 294 / Math.max(1, v));
-    const traction = (.63 + .37 * s.grip) * (1 - .18 * drift);
-    const drag = .32 + (1 - s.grip) * .95 + (.0019 + (1 - s.grip) * .012) * v * v
-      + hand * (1.7 + 1.15 * (1 - gas)) + Math.abs(slip) * .04;
+    const traction = (.63 + .37 * surfaceGrip) * (1 - .18 * drift);
+    const drag = grounded ? .32 + (1 - surfaceGrip) * .95 + (.0019 + (1 - surfaceGrip) * .012) * v * v
+      + hand * (1.7 + 1.15 * (1 - gas)) + Math.abs(slip) * .04 : .12+.0014*v*v;
     const slideAngle = Math.atan2(slip, Math.max(v, 1));
     const oldSpeed=speed;
-    speed += (throttle * demand * traction - 9.81 * clamp(slope, -.7, .7)) * dt;
+    if(grounded)speed += (throttle * demand * traction - gravity * clamp(grade, -.7, .7)) * dt;
     speed=Math.sign(speed)*Math.max(0,Math.abs(speed)-drag*dt);
     if((!throttle||hand)&&Math.abs(speed)<.15)speed=0;
     speed=clamp(speed,-11,61);
@@ -321,31 +392,46 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
 
     const direction = Math.sign(speed);
     const moving = clamp(Math.abs(speed) / 5, 0, 1);
-    const gripTurn = Math.min(1.42, (11 + s.grip * 6) / Math.max(v, 8));
+    const gripTurn = Math.min(1.42, (11 + surfaceGrip * 6) / Math.max(v, 8));
     const driftTurn = Math.min(1.46, 22 / Math.max(v, 12));
     // Releasing the handbrake blends back to grip and aligns the nose with the car's path.
     const alignment = lerp(2.8, .26, drift) * (1 - .64 * Math.abs(command));
     const yawTarget = direction * moving * (command * lerp(gripTurn, driftTurn, drift) - slideAngle * alignment);
-    yawRate = lerp(yawRate, yawTarget, 1 - Math.exp(-dt * (11 + 5 * drift)));
-    yaw += yawRate * dt;
-    const sideGrip = lerp(3.9 + 3.2 * s.grip, .85, drift);
-    const angle = clamp((slideAngle + direction * yawRate * dt) * Math.exp(-dt * sideGrip),
-      -.62, .62);
-    slip = Math.abs(speed) * moving * Math.tan(angle);
+    yawRate = lerp(yawRate, grounded?yawTarget:0, 1 - Math.exp(-dt * (grounded?11 + 5 * drift:3.1)));
+    const yawDelta=yawRate*dt;
+    yaw += yawDelta;
+    const sideGrip = lerp(3.9 + 3.2 * surfaceGrip, .85, drift);
+    const angle = grounded ? clamp((slideAngle + direction * yawDelta) * Math.exp(-dt * sideGrip),-.62,.62) : slideAngle;
+    if(grounded)slip = Math.abs(speed) * moving * Math.tan(angle);
+    else {
+      // Rotate the velocity basis with the chassis so momentum stays in world space.
+      const forward=speed*Math.cos(yawDelta)-slip*Math.sin(yawDelta);
+      slip=speed*Math.sin(yawDelta)+slip*Math.cos(yawDelta);
+      speed=forward;
+    }
     const wheelLock = lerp(.55, .23, clamp(v / 29, 0, 1));
     steer = command * wheelLock - angle * .28 * drift;
-    skid = clamp(Math.max(drift * moving * .8, braking ? .62 : 0, Math.abs(angle) * 2.2), 0, 1);
-    let dx=(-Math.sin(yaw)*speed+Math.cos(yaw)*slip)*dt;
-    let dz=(-Math.cos(yaw)*speed-Math.sin(yaw)*slip)*dt;
+    skid = grounded ? clamp(Math.max(drift * moving * .8, braking ? .62 : 0, Math.abs(angle) * 2.2), 0, 1) : 0;
+    const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw);
+    let dx=(forwardX*speed-forwardZ*slip)*dt;
+    let dz=(forwardZ*speed+forwardX*slip)*dt;
     [dx,dz]=slideAlongRail(x,z,dx,dz);
     const next=sample(x+dx,z+dz);
     const end=Math.sign(speed)*1.02;
-    const impact=blocked(x+dx,z+dz)||blocked(x+dx+forwardX*end,z+dz+forwardZ*end);
-    const ford=!next.bridge&&next.y<waterHeight(x+dx,z+dz)+.6;
-    const move=Math.hypot(dx,dz),rise=next.y-s.y;
-    if(ford||impact||rise>.65+move*.8||rise< -1.25-move*1.15||(s.bridge&&!next.bridge&&rise< -2)){
-      audio.hit(Math.abs(speed));speed*=-.22;slip=yawRate=0;
+    const tipX=x+dx+forwardX*end,tipZ=z+dz+forwardZ*end;
+    const impact=blocked(x+dx,z+dz)||blocked(tipX,tipZ)
+      ||occupiedByActor(x+dx,z+dz,suspension.y)||occupiedByActor(tipX,tipZ,suspension.y);
+    const water=waterHeight(x+dx,z+dz);
+    const ford=!next.bridge&&next.y<water+.45&&(grounded||suspension.y<water+.35);
+    const ledge=next.y>suspension.y+1.05+Math.hypot(dx,dz)*.9;
+    if(ford||impact||ledge){
+      audio.hit(Math.hypot(speed,slip));speed*=-.22;slip=yawRate=0;
     }else{x+=dx;z+=dz;travel+=speed*dt;distance+=Math.abs(speed)*dt;}
+    const support=measureGround();
+    surfaceGrip=lerp(surfaceGrip,support.grip,1-Math.exp(-dt*11));
+    grade=lerp(grade,support.slope,1-Math.exp(-dt*7));
+    const landing=settleSuspension(suspension,support.height,clamp(Math.atan(support.slope),-.48,.48),support.roll,dt);
+    if(landing>2.7)audio.hit(landing);
     // Shared tachometer, gear and boost state for the dial and the sound layers.
     const kmh=Math.abs(speed)*3.6,limits=[0,55,91,129,169,224];
     while(tach.gear<5&&kmh>limits[tach.gear])tach.gear++;
@@ -355,43 +441,53 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
     tach.boost=lerp(tach.boost,gas*clamp((tach.rpm-1900)/2900,0,1),1-Math.exp(-dt*(gas?4:8)));
     brake.emissiveIntensity=braking||hand?2.8:.13;
   }
-  function draw(dt){
-    const s=sample(x,z),sin=Math.sin(yaw),cos=Math.cos(yaw);
-    const axle=(f,r)=>sample(x-sin*f+cos*r,z-cos*f-sin*r,true).y;
-    const smooth=1-Math.exp(-dt*14);
-    pitch=lerp(pitch,clamp(Math.atan2(axle(axleFront,0)-axle(-axleRear,0),axleFront+axleRear),-.58,.58),smooth);
-    roll=lerp(roll,clamp(Math.atan2(axle(0,trackHalf)-axle(0,-trackHalf),2*trackHalf),-.42,.42),smooth);
-    bodyY=lerp(bodyY,s.y,smooth);
-    car.position.set(x,Math.max(bodyY,s.y-.06)+.025,z);
-    car.rotation.set(pitch,yaw,roll,'YXZ');
+  function draw(dt,alpha=1){
+    const renderX=lerp(previous.x,x,alpha),renderZ=lerp(previous.z,z,alpha);
+    const heading=lerp(previous.yaw,yaw,alpha);
+    const bodyY=lerp(previous.y,suspension.y,alpha);
+    const pitch=lerp(previous.pitch,suspension.pitch,alpha),roll=lerp(previous.roll,suspension.roll,alpha);
+    const s=sample(renderX,renderZ),sin=Math.sin(heading),cos=Math.cos(heading);
+    car.position.set(renderX,bodyY+.025,renderZ);
+    car.rotation.set(pitch,heading,roll,'YXZ');
+    shadow.position.set(renderX,s.y+.045,renderZ);
+    shadow.rotation.set(-Math.PI/2,heading,0,'YXZ');
+    shadow.material.opacity=.39/(1+Math.max(0,bodyY-s.y)*1.5);
     shell.rotation.z=-clamp(yawRate*speed*.004,-.08,.08);
     shell.rotation.x=clamp(load*.003,-.045,.04);
     if(active)audio.drive(speed,down("KeyW")-down("KeyS"),skid,s.surface,fp,tach);
-    fx.update(dt,x,z,yaw,speed,skid);
+    fx.update(dt,renderX,renderZ,heading,speed,skid,!suspension.airborne);
+    const renderTravel=lerp(previous.travel,travel,alpha);
     for(const w of wheels){
-      w.pivot.rotation.y=w.front?steer:0;if(w.front||!down("Space"))w.spin.rotation.x=-travel/wheelRadius;
+      w.pivot.rotation.y=w.front?steer:0;
+      if(w.front||!down("Space")||suspension.airborne)w.spin.rotation.x-=(renderTravel-(w.lastTravel??renderTravel))/wheelRadius;
+      w.lastTravel=renderTravel;
       const a=w.pivot.position;
-      const offset=axle(-a.z,a.x)-s.y+a.z*Math.sin(pitch)-a.x*Math.sin(roll);
-      a.y=wheelRadius+clamp(offset,-.12,.12);
+      w.restHeight??=a.y;
+      const tireGround=sample(renderX+sin*a.z+cos*a.x,renderZ+cos*a.z-sin*a.x).y;
+      const offset=tireGround-bodyY+a.z*Math.sin(pitch)-a.x*Math.sin(roll);
+      const target=suspension.airborne ? -.15 : clamp(offset,-.15,.22);
+      w.suspension=lerp(w.suspension??0,target,1-Math.exp(-dt*20));
+      a.y=w.restHeight+w.suspension;
     }
-    const follow=yaw-Math.atan2(slip,Math.abs(speed)+3)*.51;
+    const follow=heading-Math.atan2(slip,Math.abs(speed)+3)*.51;
     camYaw+=Math.atan2(Math.sin(follow-camYaw),Math.cos(follow-camYaw))*(1-Math.exp(-dt*7));
     const fov=(fp?76:54)+clamp(Math.abs(speed)*.17,0,8);
     if(Math.abs(camera.fov-fov)>.04){camera.fov=lerp(camera.fov,fov,1-Math.exp(-dt*5));camera.updateProjectionMatrix();}
     const range=7.6+Math.abs(speed)*.062;
-    eye.set(x+Math.sin(camYaw)*range,bodyY+3.45-speed*.012-Math.sin(pitch)*4,z+Math.cos(camYaw)*range);
-    eye.y=Math.max(eye.y,groundHeight(eye.x,eye.z)+2.2);
-    // Shorten the boom if a house or tree stands between the lens and the car.
+    const backX=Math.sin(camYaw),backZ=Math.cos(camYaw);
+    let freeRange=range;
     for(let k=3;k<range;k+=.85){
-      const a=x+Math.sin(camYaw)*k,b=z+Math.cos(camYaw)*k;
+      const a=renderX+backX*k,b=renderZ+backZ*k;
       if(blocked(a,b)&&!nearestRoad(a,b,3)){
-        eye.x=x+Math.sin(camYaw)*Math.max(3,k-1);
-        eye.z=z+Math.cos(camYaw)*Math.max(3,k-1);
-        eye.y=Math.max(bodyY+4.4,groundHeight(eye.x,eye.z)+2);
+        freeRange=Math.max(3,k-1);
         break;
       }
     }
-    look.set(x-sin*4,bodyY+1.07+Math.sin(pitch)*3,z-cos*4);
+    camRange=Math.min(freeRange,lerp(camRange,freeRange,1-Math.exp(-dt*6)));
+    camHeight=lerp(camHeight,bodyY,1-Math.exp(-dt*7));
+    eye.set(renderX+backX*camRange,camHeight+3.35-speed*.009-Math.sin(pitch)*1.45,renderZ+backZ*camRange);
+    eye.y=Math.max(eye.y,groundHeight(eye.x,eye.z)+1.4);
+    look.set(renderX-sin*4,camHeight+1.09+Math.sin(pitch)*1.8,renderZ-cos*4);
     if(fp){
       cockpit.update(speed,steer,tach,distance);
       eye.set(-.32,1.405,.236).applyQuaternion(car.quaternion).add(car.position);
@@ -422,11 +518,11 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots
     b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.add(b.dataset.key);};
     b.onlostpointercapture=()=>held.delete(b.dataset.key);
   }
-  return {get active(){return active;},get yaw(){return yaw;},get x(){return x;},get z(){return z;},stop,jump,setDestination(p){destination=p;},
+  return {get active(){return active;},get yaw(){return yaw;},get x(){return x;},get y(){return suspension.y;},get z(){return z;},stop,jump,setDestination(p){destination=p;},
     update(dt){
       acc+=dt;
-      while(acc>=1/90){step(1/90);acc-=1/90;}
-      draw(dt);
+      while(acc>=physicsStep){step(physicsStep);acc-=physicsStep;}
+      draw(dt,acc/physicsStep);
     }};
 }
 
@@ -600,7 +696,7 @@ function tireEffects(scene,sample){
   function reset(){
     last.fill(null);puffs.array.fill(0);puffs.needsUpdate=true;
   }
-  function update(dt,x,z,yaw,speed,skid){
+  function update(dt,x,z,yaw,speed,skid,grounded){
     for(let i=0;i<dustCount;i++){
       const life=puffs.getX(i);
       if(life<=0)continue;
@@ -609,17 +705,18 @@ function tireEffects(scene,sample){
     }
     const sin=Math.sin(yaw),cos=Math.cos(yaw);
     for(let i=0;i<4;i++){
+      if(!grounded){last[i]=null;continue;}
       const f=i<2?axleFront:-axleRear,r=i%2?trackHalf:-trackHalf;
       const a=x-sin*f+cos*r,b=z-cos*f-sin*r;
       let old=last[i];
       if(old&&Math.hypot(a-old.x,b-old.z)<.19)continue;
-      const s=sample(a,b,true),loose=s.surface==='Schotter';
+      const s=sample(a,b),loose=s.surface==='Schotter';
       const strength=clamp(skid*(i<2?.24:1)+(loose?.31:0),0,.87);
       if(Math.abs(speed)<.65||strength<.07||s.surface==='Wiese'){last[i]=null;continue;}
       const width=.134+.048*strength;
       const edge=side=>{
         const u=a+cos*side*width,v=b-sin*side*width;
-        return V(u,sample(u,v,true).y+.016,v);
+        return V(u,sample(u,v).y+.016,v);
       };
       const next={x:a,z:b,l:edge(-1),r:edge(1),t:old?(old.t%1)+Math.hypot(a-old.x,b-old.z)*1.6:0};
       last[i]=next;

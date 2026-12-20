@@ -8,7 +8,7 @@ const cube = new T.BoxGeometry();
 const stone = new T.IcosahedronGeometry(1, 0);
 
 // Bake small components into a single draw call per landmark or patch.
-function assembly() {
+export function assembly() {
   const positions = [], colors = [], indices = [];
   function part(geometry, color, position, dimensions, rotation = new T.Quaternion()) {
     const first = positions.length / 3;
@@ -218,8 +218,8 @@ async function grazingModel(loader, url, height, animation) {
   return geometry;
 }
 
-export async function createScenery({scene, loader, assetUrl, pastures, lighthouse, lake, riverX, riverY, riverBank, coastX,
-  groundHeight, nearestRoad, waterHeight, barriers, hash, roads}) {
+export async function createScenery({scene, camera, loader, assetUrl, pastures, lighthouse, lake, riverX, riverY, riverBank, coastX,
+  groundHeight, nearestRoad, waterHeight, occupied, barriers, hash, roads}) {
   const tower = beacon();
   const base = groundHeight(lighthouse.x,lighthouse.z);
   tower.position.set(lighthouse.x,base,lighthouse.z);
@@ -298,10 +298,12 @@ export async function createScenery({scene, loader, assetUrl, pastures, lighthou
   ];
 
   addRoadsideDetails(scene,roads,groundHeight,nearestRoad,waterHeight,hash);
+  addWaysideClusters(scene,roads,groundHeight,nearestRoad,waterHeight,occupied,barriers,hash);
   const herds = await Promise.all([
     grazingModel(loader,assetUrl('cow.glb'),1.47,'Eating'),
     grazingModel(loader,assetUrl('sheep.glb'),1.06,'Idle')
   ]);
+  const grazingFields = [];
   for (const [index,field] of pastures.entries()) {
     const {center,along,side} = field;
     const at = (u,v) => {
@@ -335,6 +337,7 @@ export async function createScenery({scene, loader, assetUrl, pastures, lighthou
     }
     const herd = new T.InstancedMesh(herds[sheep],paint,sheep ? 14 : 8);
     const animal = new T.Object3D();
+    const grazing = [];
     for (let i = 0; i < herd.count; i++) {
       const u = (i%4-1.5)*9 + hash(index,i)*4;
       const v = (Math.floor(i/4) - (sheep ? 1.5 : .5))*5.4 + hash(i,index)*3;
@@ -343,11 +346,17 @@ export async function createScenery({scene, loader, assetUrl, pastures, lighthou
       animal.scale.setScalar(.78 + hash(i+40,index)*.39);
       animal.updateMatrix();
       herd.setMatrixAt(i,animal.matrix);
-      barriers.push({x:animal.position.x,z:animal.position.z,r:sheep ? .45 : .95});
+      const position={x:animal.position.x,y:animal.position.y,z:animal.position.z,r:sheep ? .45 : .95};
+      grazing.push({u,v,turn:animal.rotation.y,size:animal.scale.x,position});
     }
+    herd.computeBoundingSphere();
+    herd.boundingSphere.radius += 3;
+    grazingFields.push({herd,center,at,grazing});
     scene.add(fence.finish(),herd);
   }
-  return time => {
+  const animal = new T.Object3D();
+  let grazingTick = -1;
+  return (time, population) => {
     const angle = time*1.45;
     light.position.set(Math.sin(angle)*2,29.4,Math.cos(angle)*2);
     for (const {model,x,y,z} of balloons) {
@@ -360,7 +369,270 @@ export async function createScenery({scene, loader, assetUrl, pastures, lighthou
       boat.rotation.set(.025*Math.sin(time+x),-phase,.053*Math.sin(time*1.7+x));
     }
     for (const lift of lifts) lift(time);
+    const tick=Math.floor(time*15);
+    for (const {herd,center,at,grazing} of grazingFields) {
+      if (Math.hypot(center.x-camera.position.x,center.z-camera.position.z)>200) continue;
+      for (const [i,entry] of grazing.entries()) {
+        if (tick!==grazingTick) {
+          const phase=time*.29+i*2.39;
+          animal.position.copy(at(entry.u+Math.sin(phase)*.72,entry.v+Math.cos(phase*.83)*.57));
+          animal.rotation.y=entry.turn+.36*Math.sin(phase);
+          animal.rotation.x=.027*Math.sin(phase*1.68);
+          animal.scale.setScalar(entry.size);
+          animal.updateMatrix();
+          herd.setMatrixAt(i,animal.matrix);
+          Object.assign(entry.position,{x:animal.position.x,y:animal.position.y,z:animal.position.z});
+        }
+        population.push(entry.position);
+      }
+      if(tick!==grazingTick)herd.instanceMatrix.needsUpdate=true;
+    }
+    grazingTick=tick;
   };
+}
+
+function addWaysideClusters(scene, roads, groundHeight, nearestRoad, waterHeight, occupied, barriers, hash) {
+  const trunk = new T.CylinderGeometry(.8, 1, 1, 7);
+  const sample = new Float32Array(7);
+  for (const [region, road] of roads.entries()) {
+    const points = road.points;
+    for (let start = 10; start < points.length - 1; start += 190) {
+      const cluster = assembly();
+      for (let i = start; i < Math.min(points.length - 1, start + 190); i += 28) {
+        const p = points[i];
+        const forward = points[i+1].clone().sub(p).setY(0).normalize();
+        const side = V(forward.z, 0, -forward.x);
+        const seed = i + region * 733;
+        const center = p.clone().addScaledVector(side, (hash(seed, 8) < .5 ? -1 : 1) * (15 + 24 * hash(seed, 9)));
+        const rockPatch = p.y > 260 || hash(seed, 21) > .67;
+        for (let prop = 0; prop < (rockPatch ? 7 : 4); prop++) {
+          const q = center.clone().addScaledVector(forward, (hash(seed, prop)-.5)*22)
+            .addScaledVector(side, (hash(prop+2, seed)-.5)*11);
+          const h = groundHeight(q.x, q.z, sample);
+          const size = .35 + 2.9 * hash(seed+3, prop)**2;
+          if (sample[6] > .82 || h < waterHeight(q.x,q.z)+.9 || occupied(q.x,q.z,5)
+            || nearestRoad(q.x,q.z,8.5+size)) continue;
+          if (rockPatch) {
+            const rotation = new T.Quaternion().setFromAxisAngle(V(0,1,0),hash(prop, seed)*tau);
+            cluster.part(stone, prop % 2 ? '#7f7e71' : '#9a9182', V(q.x,h-size*.32,q.z),
+              V(size*1.35,size*.82,size), rotation);
+            if (size > 1.65) barriers.push({x:q.x,z:q.z,r:size*.73});
+          } else if (prop === 0) {
+            const tip = q.clone().addScaledVector(forward, 4.5 + 2 * hash(seed, 71));
+            const tipHeight = groundHeight(tip.x, tip.z);
+            if (nearestRoad(tip.x, tip.z, 11) || Math.abs(tipHeight-h) > 2.4
+              || tipHeight < waterHeight(tip.x,tip.z)+.7 || occupied(tip.x,tip.z,5)) continue;
+            const start = V(q.x,h+.39,q.z);
+            const end = V(tip.x,tipHeight+.29,tip.z);
+            const delta = end.clone().sub(start);
+            const rotation = new T.Quaternion().setFromUnitVectors(V(0,1,0),delta.clone().normalize());
+            cluster.part(trunk,'#654737',start.clone().lerp(end,.5),V(.42,delta.length(),.37),rotation);
+            cluster.part(trunk,'#bc935e',end,V(.32,.08,.28),rotation);
+            for (const t of [.1,.4,.7,.95]) {
+              const contact = start.clone().lerp(end,t);
+              barriers.push({x:contact.x,z:contact.z,r:.29});
+            }
+          } else {
+            cluster.part(trunk,'#755943',V(q.x,h+.18,q.z),V(.43,.62,.48));
+            cluster.part(trunk,'#c7a26e',V(q.x,h+.49,q.z),V(.34,.055,.38));
+          }
+        }
+      }
+      const mesh = cluster.finish();
+      if (mesh.geometry.attributes.position.count) scene.add(mesh);
+    }
+  }
+}
+
+function buildFarmTracks(scene, groundHeight, tracks) {
+  const dirt = new T.MeshStandardMaterial({color:'#a79a70',roughness:1});
+  for (const nodes of tracks) {
+    const points = new T.CatmullRomCurve3(nodes.map(([x,z])=>V(x,0,z))).getPoints(120);
+    const vertices = [], indices = [];
+    points.forEach((p,i)=>{
+      const direction = points[Math.min(i+1,points.length-1)].clone().sub(points[Math.max(0,i-1)]).normalize();
+      const cross = V(direction.z,0,-direction.x);
+      for (const sign of [-1,1]) {
+        const q = p.clone().addScaledVector(cross,sign*(1.15+.23*Math.sin(i*.22)));
+        const index = vertices.length/3;
+        vertices.push(q.x,groundHeight(q.x,q.z)+.037,q.z);
+        if (sign === 1 && i > 0) indices.push(index-3,index-1,index-2,index-2,index-1,index);
+      }
+    });
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const mesh = new T.Mesh(geometry,dirt);
+    mesh.userData.lightweight = true;
+    scene.add(mesh);
+  }
+}
+
+export function buildPassApproach({scene, villageRoad, pass, groundHeight, nearestRoad, barriers}) {
+  buildFarmTracks(scene, groundHeight, [
+    [[172,704],[145,718],[119,699],[101,669],[101,634],[109,604],[119,565],[134,520]],
+    [[101,669],[78,653],[61,637]],
+    [[109,604],[88,597],[66,571],[61,552]]
+  ]);
+
+  const wall = assembly();
+  for (let i=4; i<pass.points.length-4; i+=2) {
+    const p = pass.points[i];
+    if (p.z > -147 || p.z < -372 || p.y > 77) continue;
+    const direction = pass.points[i+1].clone().sub(pass.points[i-1]).setY(0).normalize();
+    const slope = V(-direction.z,0,direction.x);
+    const q = p.clone().addScaledVector(slope,pass.width/2+3.1);
+    const upslope = q.clone().addScaledVector(slope,6);
+    if (nearestRoad(q.x,q.z,6.6) || groundHeight(upslope.x,upslope.z) < p.y+2.6) continue;
+    const base = groundHeight(q.x,q.z);
+    if (base > p.y+1.6 || base < p.y-2.0) continue;
+    const height = 1.6 + .9 * Math.sin(i*.12)**2;
+    const a = q.clone().addScaledVector(direction,-2.5);
+    const b = q.clone().addScaledVector(direction,2.5);
+    for (let tier=0; tier<3; tier++) {
+      a.y = b.y = base + (tier+.3)*height/3;
+      wall.beam(['#7d796e','#938879','#9b9384'][tier],a,b,height/3,.48);
+    }
+    barriers.push({x:q.x,z:q.z,r:.48});
+  }
+  const wallMesh = wall.finish();
+  if (wallMesh.geometry.attributes.position.count) scene.add(wallMesh);
+
+  for (const [road,x,z,title,subtitle] of [
+    [villageRoad,230,829,'Alpendorf','Passhöhe  ↑'],
+    [pass,129,473,'Almweg','Passhöhe  ↑'],
+    [pass,400,-369,'Passblick','Aussicht  ←']
+  ]) {
+    const index = road.points.reduce((best,p,i)=>Math.hypot(p.x-x,p.z-z)
+      < Math.hypot(road.points[best].x-x,road.points[best].z-z) ? i : best,0);
+    const p = road.points[index];
+    const direction = road.points[Math.min(index+1,road.points.length-1)].clone()
+      .sub(road.points[Math.max(index-1,0)]).setY(0).normalize();
+    const sign = new T.Group();
+    const side = V(-direction.z,0,direction.x);
+    const pos = p.clone().addScaledVector(side,road.width*.5+2.1);
+    if (nearestRoad(pos.x,pos.z,5.4) || Math.hypot(p.x-x,p.z-z)>110) continue;
+    pos.y = groundHeight(pos.x,pos.z);
+    sign.position.copy(pos);
+    sign.rotation.y = Math.atan2(-direction.x,-direction.z);
+    const post = assembly();
+    post.box(timber,-.59,.88,0,.13,1.76,.13);
+    post.box(timber,.59,.88,0,.13,1.76,.13);
+    post.box(timber,0,1.74,0,1.56,.69,.08);
+    sign.add(post.finish());
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 112;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#e8d6a5';
+    ctx.fillRect(0,0,256,112);
+    ctx.fillStyle = '#464035';
+    ctx.font = 'bold 31px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(title,128,45);
+    ctx.font = '24px system-ui';
+    ctx.fillText(subtitle,128,84);
+    const texture = new T.CanvasTexture(canvas);
+    texture.colorSpace = T.SRGBColorSpace;
+    const board = new T.Mesh(new T.PlaneGeometry(1.43,.625),new T.MeshStandardMaterial({map:texture}));
+    board.position.set(0,1.74,.043);
+    sign.add(board);
+    scene.add(sign);
+    barriers.push({x:pos.x,z:pos.z,r:.45});
+  }
+}
+
+export function buildRegionalLandmarks({scene, groundHeight, nearestRoad, barriers, sites}) {
+  buildFarmTracks(scene, groundHeight, [
+    [[-420,2300],[-460,2358],[-507,2400],[-527,2465]],
+    [[170,2340],[218,2386],[297,2426],[320,2495]],
+    [[1280,2230],[1223,2260],[1160,2260],[1094,2278]]
+  ]);
+  const wood = new T.CylinderGeometry(.96,1,1,8);
+  for (const [road,x,z,type] of sites) {
+    const points = road.points;
+    const index = points.reduce((best,p,i)=>{
+      if (i===0 || i===points.length-1) return best;
+      return (p.x-x)**2+(p.z-z)**2 < (points[best].x-x)**2+(points[best].z-z)**2 ? i : best;
+    },1);
+    const p = points[index];
+    const along = points[index+1].clone().sub(points[index-1]).setY(0).normalize();
+    const across = V(along.z,0,-along.x);
+    const levelAt = (u,v) => {
+      const q = p.clone().addScaledVector(along,u).addScaledVector(across,v);
+      q.y = groundHeight(q.x,q.z);
+      return q;
+    };
+    const offset = road.width/2 + 5.7;
+    const highSide = levelAt(0,offset).y > levelAt(0,-offset).y ? 1 : -1;
+    const work = assembly();
+    function safe(q,r) {
+      return !nearestRoad(q.x,q.z,r+5);
+    }
+    if (type === 'pasture' || type === 'coast') {
+      const side = type === 'coast' ? -highSide : highSide;
+      for (let u=-28; u<36; u+=4.5) {
+        const q = levelAt(u,side*(offset+1.9*Math.sin(u/16)));
+        const next = levelAt(u+4.5,side*(offset+1.9*Math.sin((u+4.5)/16)));
+        if (!safe(q,1) || !safe(next,1)) continue;
+        if (type === 'pasture') {
+          work.box(timber,q.x,q.y+.63,q.z,.19,1.34,.19);
+          for (const h of [.49,1.02]) work.beam('#ab8156',q.clone().add(V(0,h,0)),next.clone().add(V(0,h,0)),.14);
+        } else {
+          for (let tier=0; tier<3; tier++) {
+            const m = q.clone().lerp(next,tier%2 ? .65 : .26);
+            work.part(stone,tier%2 ? '#9a8d7b' : '#817b70',V(m.x,m.y+.04+tier*.27,m.z),V(.78,.28,.7));
+          }
+        }
+        barriers.push({x:q.x,z:q.z,r:.23});
+      }
+    } else if (type === 'timber') {
+      const q = levelAt(0,highSide*(offset+4));
+      if (!safe(q,4)) continue;
+      const lay = new T.Quaternion().setFromUnitVectors(V(0,1,0),along);
+      for (const [level,count] of [[0,5],[1,4],[2,3]]) for (let i=0;i<count;i++) {
+        const end = q.clone().addScaledVector(across,(i-(count-1)/2)*.57);
+        end.y += .28+.46*level;
+        work.part(wood,'#674b39',end,V(.29,4.6-.13*i,.29),lay);
+        end.addScaledVector(along,2.3-.065*i);
+        work.part(wood,'#bb9664',end,V(.245,.035,.245),lay);
+      }
+      barriers.push({x:q.x,z:q.z,r:1.55});
+    } else if (type === 'drain') {
+      for (const side of [-1,1]) {
+        const q = levelAt(0,side*(offset-1.6));
+        if (!safe(q,1)) continue;
+        for (let i=0;i<5;i++) {
+          const end = levelAt((i-2)*.72,side*(offset-1.6));
+          work.part(stone,i%2 ? '#847b6c' : '#65635a',end.add(V(0,.27,0)),V(.53,.58,.64));
+        }
+        work.box('#403c35',q.x,q.y+.42,q.z,1.12,.62,.94);
+      }
+    } else {
+      const count = type === 'summit' || type === 'snow' ? 8 : type === 'scree' ? 17 : 3;
+      for (let i=0;i<count;i++) {
+        const rough = Math.sin(i*12.98);
+        const q = levelAt((i-(count-1)/2)*5.2,highSide*(offset+Math.abs(rough)*5));
+        if (!safe(q,1.6)) continue;
+        if (type === 'snow' || type === 'summit') {
+          work.box('#c73f31',q.x,q.y+1.22,q.z,.14,2.52,.14);
+          work.box(ivory,q.x,q.y+2.10,q.z,.16,.29,.16);
+          work.box(ivory,q.x,q.y+1.55,q.z,.16,.28,.16);
+        } else {
+          const layers = type === 'cairn' ? 4 : 2;
+          for (let tier=0;tier<layers;tier++) {
+            const size = (.92 - .15*tier)*(.7+.5*Math.abs(rough));
+            const tint = ['#7c7970','#9c9587','#aea491','#c3b9a2'][tier];
+            work.part(stone,tint,V(q.x,q.y+.09+tier*.3,q.z),V(size,.35,size*.81));
+          }
+        }
+        barriers.push({x:q.x,z:q.z,r:type === 'snow' || type === 'summit' ? .12 : .55});
+      }
+    }
+    const mesh = work.finish();
+    if (mesh.geometry.attributes.position.count) scene.add(mesh);
+  }
 }
 
 function addRoadsideDetails(scene,roads,groundHeight,nearestRoad,waterHeight,hash) {
