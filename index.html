@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172d2c">
+  <title>Alpenpass · 3D-Landschaft</title>
+  <link rel="stylesheet" href="terrain.css">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <main>
+    <div id="viewport" aria-label="Interaktive 3D-Landschaft" tabindex="0"></div>
+    <div class="shade" aria-hidden="true"></div>
+    <header>
+      <a href="alpen-assets.html" class="sources">Asset-Quellen ↗</a>
+      <p class="eyebrow">3D-Landschaft</p>
+      <h1>Alpenpass</h1>
+    </header>
+    <section class="view-panel" aria-label="Kamerastandpunkt">
+      <button id="drive" disabled>▶ &nbsp; Losfahren</button>
+      <div class="views">
+        <button data-view="tal" aria-pressed="true">Talblick</button>
+        <button data-view="pass" aria-pressed="false">Passstraße</button>
+        <button data-view="bach" aria-pressed="false">Bachquerung</button>
+        <button data-view="strasse" aria-pressed="false">Straßenrand</button>
+        <button data-view="ost" aria-pressed="false">Ostpass</button>
+        <button data-view="sued" aria-pressed="false">Südbrücke</button>
+        <button data-view="dorf" aria-pressed="false">Alpendorf</button>
+        <button data-view="alm" aria-pressed="false">Berghütte</button>
+      </div>
+      <p class="help">Ziehen <span>·</span> Scrollen <span>·</span> Startort auf Karte wählen</p>
+    </section>
+    <section id="cockpit" aria-label="Fahrmodus">
+      <div class="actions"><button id="leave">← Landschaft</button><button id="viewMode">Cockpit · C</button><button id="recover">Zurücksetzen · R</button></div>
+      <div class="dial"><div id="surface"></div><strong id="speed">0</strong> km/h</div>
+      <div class="keys">WASD / Pfeile &nbsp; · &nbsp; Leertaste zum Driften &nbsp; · &nbsp; Karte für Ortswechsel</div>
+      <div class="pedals"><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button><span></span><button data-key="Space">P</button><button data-key="KeyS">▼</button><button data-key="KeyW">▲</button></div>
+    </section>
+    <aside class="map" aria-label="Streckenkarte">
+      <canvas id="map" title="Startort wählen oder im Fahrmodus direkt zur nächsten Straße springen" width="374" height="330" aria-label="Karte mit Passstraße, Schotterstrecke und Bach"></canvas>
+      <div class="legend">
+        <span><i class="asphalt"></i> Asphalt</span>
+        <span><i class="gravel"></i> Schotter</span>
+        <span><i class="water"></i> Bach</span>
+      </div>
+    </aside>
+    <section id="sound" aria-label="Audio">
+      <button id="audioBtn" aria-controls="audioPanel" aria-expanded="false">♫ Audio</button>
+      <div id="audioPanel" hidden>
+        <strong>Abendlicht</strong>
+        <p style="font-size:.68rem;margin-top:.4rem">S1-Ton von <a style="color:inherit" href="https://commons.wikimedia.org/wiki/File:Audi_Sport_Quattro_S1_(1985).ogg" target="_blank" rel="noopener">Edvvc</a>, bearbeitete Loops · <a style="color:inherit" href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a></p>
+        <label for="musicVolume">Musik <output id="musicLevel"></output></label>
+        <input type="range" min="0" max="100" value="44" id="musicVolume">
+        <label for="fxVolume">Fahrzeug &amp; Natur <output id="fxLevel"></output></label>
+        <input type="range" min="0" max="100" value="62" id="fxVolume">
+        <button id="muteAudio">Stummschalten</button> <kbd>M</kbd>
+      </div>
+    </section>
+    <p id="status" role="status">Die Landschaft wird geladen …</p>
+    <noscript>Für die 3D-Landschaft muss JavaScript aktiviert sein.</noscript>
+  </main>
+  <script type="module" src="terrain.js"></script>
+</body>
+</html>

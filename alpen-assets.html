@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alpenpass · Asset-Auswahl</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 16px/1.55 system-ui, sans-serif;
+      color: #eef4ed;
+      background: #101b1a;
+      --muted: #b6c8c0;
+      --accent: #c9efa1;
+      --line: #40554d;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1120px, 100% - 2.5rem); margin: 0 auto; padding: 3rem 0; }
+    header { padding: clamp(1.5rem, 5vw, 4rem); background: #1c302c; border-radius: 1.25rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(3rem, 9vw, 6.5rem); letter-spacing: -.075em; line-height: 1; }
+    h2 { font-size: 1.55rem; margin-bottom: .85rem; }
+    h3 { font-size: 1.2rem; line-height: 1.25; }
+    header p { margin-top: 1rem; max-width: 46ch; font-size: 1.15rem; }
+    section { margin-top: 2rem; }
+    p { color: var(--muted); }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 1rem; }
+    article { overflow: hidden; border: 1px solid var(--line); border-radius: .9rem; background: #192825; }
+    .preview { display: block; background: #243a35; }
+    .preview img { display: block; width: 100%; aspect-ratio: 16/10; object-fit: contain; color: var(--muted); }
+    .detail { padding: 1.15rem; }
+    .meta { font-size: .82rem; margin: .4rem 0 .7rem; }
+    .links { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin-top: .9rem; }
+    .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 1.3rem; }
+    .notes p { margin-top: .4rem; }
+    footer { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1rem; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Alpenpass</h1>
+      <p><a href="alpenpass.html">Zur interaktiven 3D-Landschaft</a></p>
+      <p>Asset-Auswahl für eine stilisierte 3D-Rennlandschaft mit Nadelwäldern, schneebedeckten Gipfeln und einer Offroad-Rallye am Hang.</p>
+      <div class="links">
+        <a href="#berge">Bergvarianten</a>
+        <a href="#rallye">Offroad-Rallye</a>
+      </div>
+    </header>
+
+    <section aria-labelledby="assets">
+      <h2 id="assets">Kostenlose 3D-Assets</h2>
+      <div class="cards">
+        <article>
+          <a class="preview" href="https://tevy.dev/models/mountain-peak">
+            <img src="https://tevy.dev/models/mountain-peak/v1/preview.webp" alt="Modellvorschau des schneebedeckten Gipfels von tevy">
+          </a>
+          <div class="detail">
+            <h3>Alpine Mountain Peak</h3>
+            <p class="meta">tevy · CC0 · GLB</p>
+            <p>Schneekamm und Geröll für die Silhouette im Hintergrund. Für nahe Bergkulissen LOD 1, für entfernte Gipfel LOD 2.</p>
+            <div class="links">
+              <a href="https://tevy.dev/models/mountain-peak">Quelle</a>
+              <a href="https://tevy.dev/models/mountain-peak/v1/lod1.glb">GLB · 636 KB</a>
+              <a href="https://tevy.dev/models/mountain-peak/v1/lod2.glb">GLB · 204 KB</a>
+            </div>
+          </div>
+        </article>
+        <article>
+          <a class="preview" href="https://www.fab.com/listings/b066de06-73b8-4fbe-b30c-468f5bcf7575">
+            <img src="https://media.fab.com/image_previews/gallery_images/a370f829-444d-45a9-b634-edfcbf039a5e/d5a7afb0-b715-4c43-9575-149dd739a9e0.jpg" alt="Fab-Galerievorschau des Stylized Nature Pack von Tiny Talisman Games">
+          </a>
+          <div class="detail">
+            <h3>Stylized Nature Pack</h3>
+            <p class="meta">Tiny Talisman Games · Fab Standard · Unreal Engine</p>
+            <p>Bevorzugte Quelle für Bäume, Felsen und Pflanzen. Vor dem Browser-Import müssen die ausgewählten Modelle aus Unreal als GLB exportiert und die Materialien geprüft werden.</p>
+            <div class="links">
+              <a href="https://www.fab.com/listings/b066de06-73b8-4fbe-b30c-468f5bcf7575">Fab-Paket</a>
+              <a href="https://www.fab.com/eula">Lizenz</a>
+              <a href="https://quaternius.com/packs/ultimatestylizednature.html">CC0-Ersatz von Quaternius</a>
+            </div>
+          </div>
+        </article>
+        <article>
+          <a class="preview" href="https://kivloft.com/files/kenney-racing-kit">
+            <img src="https://sxemwuefxqrfwusgrbee.supabase.co/storage/v1/object/public/asset-previews/cc6fc28b-ba12-4f09-88a2-5b69c6ce1904/racing-kit.webp" alt="Paketvorschau mit Streckenmodulen aus Kenneys Racing Kit">
+          </a>
+          <div class="detail">
+            <h3>Racing Kit</h3>
+            <p class="meta">Kenney · CC0 · 3D-Streckenmodule</p>
+            <p>Streckenmodule für kurze, flache Abschnitte im Tal. Asphalt, Randstreifen und Markierungen geben die Farbpalette für den Pass vor.</p>
+            <div class="links">
+              <a href="https://kenney.nl/assets/racing-kit">Originalquelle</a>
+              <a href="https://kenney.nl/media/pages/assets/racing-kit/933b8fd9fd-1677580949/kenney_racing-kit.zip">ZIP herunterladen</a>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="berge">
+      <h2 id="berge">Bergvarianten</h2>
+      <div class="cards">
+        <article>
+          <a class="preview" href="https://tevy.dev/models/mountain-ridge">
+            <img loading="lazy" src="https://tevy.dev/models/mountain-ridge/v1/preview.webp" alt="Langer bewaldeter Bergrücken von tevy">
+          </a>
+          <div class="detail">
+            <h3>Bewaldeter Bergrücken</h3>
+            <p class="meta">tevy · CC0 · GLB</p>
+            <p>Ein rund vier Kilometer langer Rücken mit mehreren felsigen Kuppen. Passt als niedrigere Bergflanke auf der gegenüberliegenden Talseite.</p>
+            <div class="links">
+              <a href="https://tevy.dev/models/mountain-ridge">Modell ansehen</a>
+              <a href="https://tevy.dev/models/mountain-ridge/v1/lod2.glb">GLB · 136 KB</a>
+            </div>
+          </div>
+        </article>
+        <article>
+          <a class="preview" href="https://grab3d.com/models/nature/mountain-range/">
+            <img loading="lazy" src="https://grab3d.com/m/mountain-range/mountain-range-3d-model.webp" alt="Facettierte Bergkette mit vier Gipfeln von Grab3D">
+          </a>
+          <div class="detail">
+            <h3>Viergipfelkette</h3>
+            <p class="meta">Grab3D · CC0 · GLB / Blend</p>
+            <p>Breite Silhouette mit vier facettierten Gipfeln, drei davon mit Schnee. Für den Horizont in Spielmaßstab vergrößern.</p>
+            <div class="links"><a href="https://grab3d.com/models/nature/mountain-range/">3D-Vorschau und Download</a></div>
+          </div>
+        </article>
+        <article>
+          <a class="preview" href="https://tevy.dev/models/road-cutting">
+            <img loading="lazy" src="https://tevy.dev/models/road-cutting/v1/preview.webp" alt="Felseinschnitt mit Granitwand und Schotterschulter von tevy">
+          </a>
+          <div class="detail">
+            <h3>Felseinschnitt</h3>
+            <p class="meta">tevy · CC0 · GLB</p>
+            <p>Steile Granitwand mit Grasböschung, Schotterschulter und Graben für eine Serpentine, die sich eng an den Fels schmiegt.</p>
+            <div class="links">
+              <a href="https://tevy.dev/models/road-cutting">Modell ansehen</a>
+              <a href="https://tevy.dev/models/road-cutting/v1/lod1.glb">GLB · 717 KB</a>
+            </div>
+          </div>
+        </article>
+      </div>
+      <p class="links"><a href="https://poly.pizza/m/XY4ej3Zg3I">Quaternius · Einzelberg ansehen</a> <a href="https://poly.pizza/m/w9VBrh7Nz0">Quaternius · Berggruppe ansehen</a></p>
+    </section>
+
+    <section aria-labelledby="rallye">
+      <h2 id="rallye">Offroad-Rallye</h2>
+      <div class="cards">
+        <article>
+          <a class="preview" href="https://polyhaven.com/a/gravel_road">
+            <img loading="lazy" src="https://cdn.polyhaven.com/asset_img/primary/gravel_road.png?height=110&amp;quality=95&amp;v=b694ced6" alt="Schottertextur mit verdichteter Erde und kleinen Steinen">
+          </a>
+          <div class="detail">
+            <h3>Schotter, Erdstrecke und Waldweg</h3>
+            <p class="meta">Poly Haven / Grab3D · CC0 · PBR-Textur / GLB</p>
+            <p>Schotter als Oberfläche für die durchgehende Bergtrasse. Gerade 3D-Module ergänzen den Talabschnitt und den schmalen Waldweg mit Fahrspuren.</p>
+            <div class="links">
+              <a href="https://polyhaven.com/a/gravel_road">Schottertextur</a>
+              <a href="https://grab3d.com/models/sports/dirt-track-segment/">Erdstrecke · 288 KB</a>
+              <a href="https://grab3d.com/models/city/dirt-road/">Waldweg mit Mittelstreifen</a>
+            </div>
+          </div>
+        </article>
+        <article>
+          <a class="preview" href="https://kkyqr.itch.io/race-track-street-props-low-poly-3d">
+            <img loading="lazy" src="https://img.itch.zone/aW1nLzMzNzY4NTcwLnBuZw%3D%3D/original/YWE37q.png" alt="Vorschau der Rallye-Streckenobjekte von kkyqr">
+          </a>
+          <div class="detail">
+            <h3>Streckenrand und Servicepark</h3>
+            <p class="meta">kkyqr · CC0 · 166 GLB-Modelle</p>
+            <p>Startbogen, Kurvenpfeile, Heuballen, Schneestangen, Leitplanken und Servicezelte. Für eine Bachquerung oder eine Stützmauer gibt es ein passendes Ergänzungspaket.</p>
+            <div class="links">
+              <a href="https://kkyqr.itch.io/race-track-street-props-low-poly-3d">Rallye-Objekte</a>
+              <a href="https://kkyqr.itch.io/nature-countryside-low-poly-3d-models">Brücken und Stützmauer</a>
+            </div>
+          </div>
+        </article>
+        <article>
+          <a class="preview" href="https://kkyqr.itch.io/rally-cars-low-poly-3d-models">
+            <img loading="lazy" src="https://img.itch.zone/aW1nLzMyNDY0NDA2LnBuZw%3D%3D/original/n2noih.png" alt="Vorschau der stilisierten Rallyefahrzeuge von kkyqr">
+          </a>
+          <div class="detail">
+            <h3>Rallyeautos und Geländewagen</h3>
+            <p class="meta">kkyqr · CC0 · 89 GLB-Modelle</p>
+            <p>Fiktive Retro-Rallyeautos, darunter elf Modelle in der Offroad-Klasse. Die Räder sind separate Teile für Lenkung und Rotation. Pro Fahrzeug 152–230 KB.</p>
+            <div class="links"><a href="https://kkyqr.itch.io/rally-cars-low-poly-3d-models">Fahrzeuge ansehen und herunterladen</a></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="terrain">
+      <h2 id="terrain">Geplanter Geländeaufbau</h2>
+      <div class="notes">
+        <div>
+          <h3>Tal, Wald und Gipfel</h3>
+          <p>Eine zusammenhängende Geländeoberfläche mit Almwiesen, Felsbändern und einer hellen Schneegrenze. Tannengrün, Schiefergrau und kühles Blau halten die Szene farblich zusammen.</p>
+        </div>
+        <div>
+          <h3>Talstraße, Passstraße und Schotterabzweig</h3>
+          <p>Die asphaltierte Talstraße führt zur Passstraße. Eine schmale Rallye-Etappe zweigt auf Schotter ab, überquert einen Bach und steigt am Felseinschnitt zum Aussichtspunkt an.</p>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <p>Motoraufnahme <a href="https://commons.wikimedia.org/wiki/File:Audi_Sport_Quattro_S1_(1985).ogg">Audi Sport Quattro S1 (1985)</a> von Edvvc, Goodwood 2009. Original und die drei bearbeiteten Tonspuren (Monoschnitt, Filter, Pegelausgleich, Schleifen und variable Tonhöhe) unter <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>. Die Musik „Abendlicht“ und zusätzliche Geräusche werden im Browser erzeugt.</p>
+      <p>Der Rallyewagen <a href="https://sketchfab.com/3d-models/1986-audi-quattro-s1-2-hb-audi-team-sport-dad631d4a4674953beb03640dbc448cd">„1986 Audi Quattro S1 #2 HB Audi TEAM Sport“</a> stammt von OUTPISTON (Sketchfab); Modell und Texturen kommen aus Forza Motorsport 4. Er steht unter <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>: nicht kommerziell, Namensnennung und Weitergabe bearbeiteter Fassungen unter derselben Lizenz. Für Alpenpass wurden Geometrie, Materialien und Texturen für das Spiel aufbereitet. Im Cockpit wird weiterhin der eigene Innenraumentwurf gezeigt. Die Leitplanken entstehen direkt aus dem Straßenverlauf.</p>
+      <p>Alpendorf und Berghütten (CC0, farblich angepasst) von Quaternius
+      <a href="https://poly.pizza/m/BH2XHWUNmF">Haus 1</a>,
+      <a href="https://poly.pizza/m/dcPho4SUA3">Haus 2</a>,
+      <a href="https://poly.pizza/m/he3p42mUTH">Haus 4</a>,
+      <a href="https://poly.pizza/m/x3ZcGn3jr4">Gasthof</a>,
+      <a href="https://poly.pizza/m/uAR7KqQgxC">Cabin von SinaiCreta36</a> und
+      <a href="https://poly.pizza/m/HTx7PZt6Zm">Cabin Shed von CreativeTrio</a>. Die Kapelle wurde für diese Szene modelliert.</p>
+      <p>Im Gelände verwendet: neun exportierte Naturmodelle von Tiny Talisman Games, darunter Kiefern, Laubbaum, Busch und Gras, dazu Alpenberg, Bergrücken und Felseinschnitt von tevy, Schottertextur von Poly Haven sowie Streckenobjekte von kkyqr. Gelände, Straßen, Bach und Holzbrücke sind für diese Szene gebaut.</p>
+      <p>Die Vorschaubilder werden online geladen. Für das Naturpaket von Tiny Talisman Games gelten die <a href="https://www.fab.com/eula">Fab-Lizenzbedingungen</a>. Die übrigen Pakete sind <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>.</p>
+    </footer>
+  </main>
+</body>
+</html>
