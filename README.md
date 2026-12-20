@@ -15,7 +15,7 @@ Ein 3D-Rallyespiel im Browser mit Alpenlandschaft, Passstraßen, Schotterwegen u
 
 ## Entwicklung
 
-Der Quellcode liegt in `index.html`, `terrain.css`, `terrain.js`, `drive.js` und `sound.js`. Baue die Offline-Datei nach Änderungen mit Node.js und einem installierten esbuild neu.
+Der Quellcode liegt in `index.html`, `terrain.css`, `terrain.js`, `scenery.js`, `drive.js` und `sound.js`. Baue die Offline-Datei nach Änderungen mit Node.js und einem installierten esbuild neu.
 
 ```sh
 node build.cjs
