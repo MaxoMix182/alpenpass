@@ -190,31 +190,40 @@ function ropeway(scene, groundHeight, nearestRoad, barriers, start, end) {
 async function grazingModel(loader, url, height, animation) {
   const file = await loader.loadAsync(url);
   const clip = file.animations.find(item => item.name.endsWith(animation));
-  if (clip) {
-    const mixer = new T.AnimationMixer(file.scene);
-    mixer.clipAction(clip).play();
-    mixer.update(clip.duration * .48);
-  }
-  file.scene.updateMatrixWorld(true);
-  const animal = assembly();
+  const mixer = new T.AnimationMixer(file.scene);
+  if(clip)mixer.clipAction(clip).play();
   const point = V();
-  file.scene.traverse(part => {
-    if (!part.isMesh) return;
-    const geometry = part.geometry.clone();
-    const pos = geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      part.getVertexPosition(i,point).applyMatrix4(part.matrixWorld);
-      pos.setXYZ(i,point.x,point.y,point.z);
-    }
-    animal.part(geometry,part.material.color,V(),V(1,1,1));
-  });
-  const geometry = animal.finish().geometry;
+  function bake(fraction){
+    if(clip)mixer.setTime(clip.duration*fraction);
+    file.scene.updateMatrixWorld(true);
+    const animal = assembly();
+    file.scene.traverse(part => {
+      if (!part.isMesh) return;
+      const geometry = part.geometry.clone();
+      const pos = geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        part.getVertexPosition(i,point).applyMatrix4(part.matrixWorld);
+        pos.setXYZ(i,point.x,point.y,point.z);
+      }
+      animal.part(geometry,part.material.color,V(),V(1,1,1));
+      geometry.dispose();
+    });
+    return animal.finish().geometry;
+  }
+  const geometry = bake(.14);
   geometry.computeBoundingBox();
   const bounds = geometry.boundingBox;
   const center = bounds.getCenter(V());
   const scale = height / bounds.getSize(V()).y;
-  geometry.translate(-center.x,-bounds.min.y,-center.z);
-  geometry.scale(scale,scale,scale);
+  const floor = bounds.min.y;
+  const place = shape => shape.translate(-center.x,-floor,-center.z).scale(scale,scale,scale);
+  place(geometry);
+  if (clip) {
+    const alternate=place(bake(.53));
+    geometry.morphAttributes.position=[alternate.attributes.position];
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+  }
   return geometry;
 }
 
@@ -336,7 +345,7 @@ export async function createScenery({scene, camera, loader, assetUrl, pastures, 
       }
     }
     const herd = new T.InstancedMesh(herds[sheep],paint,sheep ? 14 : 8);
-    const animal = new T.Object3D();
+    const animal = new T.Mesh(herds[sheep]);
     const grazing = [];
     for (let i = 0; i < herd.count; i++) {
       const u = (i%4-1.5)*9 + hash(index,i)*4;
@@ -346,11 +355,16 @@ export async function createScenery({scene, camera, loader, assetUrl, pastures, 
       animal.scale.setScalar(.78 + hash(i+40,index)*.39);
       animal.updateMatrix();
       herd.setMatrixAt(i,animal.matrix);
-      const position={x:animal.position.x,y:animal.position.y,z:animal.position.z,r:sheep ? .45 : .95};
+      if(animal.morphTargetInfluences){
+        animal.morphTargetInfluences[0]=hash(i,index);
+        herd.setMorphAt(i,animal);
+      }
+      const position={x:animal.position.x,y:animal.position.y,z:animal.position.z,r:sheep ? .45 : .95,kind:sheep?'sheep':'cow'};
       grazing.push({u,v,turn:animal.rotation.y,size:animal.scale.x,position});
     }
     herd.computeBoundingSphere();
     herd.boundingSphere.radius += 3;
+    if(herd.morphTexture)herd.morphTexture.needsUpdate=true;
     grazingFields.push({herd,center,at,grazing});
     scene.add(fence.finish(),herd);
   }
@@ -377,15 +391,22 @@ export async function createScenery({scene, camera, loader, assetUrl, pastures, 
           const phase=time*.29+i*2.39;
           animal.position.copy(at(entry.u+Math.sin(phase)*.72,entry.v+Math.cos(phase*.83)*.57));
           animal.rotation.y=entry.turn+.36*Math.sin(phase);
-          animal.rotation.x=.027*Math.sin(phase*1.68);
+          animal.rotation.x=.013*Math.sin(phase*1.68);
           animal.scale.setScalar(entry.size);
           animal.updateMatrix();
           herd.setMatrixAt(i,animal.matrix);
+          if(herd.morphTexture){
+            const pose = {morphTargetInfluences:[.5+.47*Math.sin(time*(i%2?.74:1.04)+phase)]};
+            herd.setMorphAt(i,pose);
+          }
           Object.assign(entry.position,{x:animal.position.x,y:animal.position.y,z:animal.position.z});
         }
         population.push(entry.position);
       }
-      if(tick!==grazingTick)herd.instanceMatrix.needsUpdate=true;
+      if(tick!==grazingTick){
+        herd.instanceMatrix.needsUpdate=true;
+        if(herd.morphTexture)herd.morphTexture.needsUpdate=true;
+      }
     }
     grazingTick=tick;
   };

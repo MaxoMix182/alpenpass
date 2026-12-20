@@ -12,9 +12,11 @@ import { MeshoptDecoder } from './vendor/three/examples/jsm/libs/meshopt_decoder
 
 const viewport = document.querySelector('#viewport');
 const status = document.querySelector('#status');
+const compact = window.matchMedia('(pointer: coarse)').matches
+  || (navigator.deviceMemory ?? 8) <= 4;
 const scene = new T.Scene();
 const haze = new T.Color('#b5cdd1');
-const fogDensity = .00043;
+const fogDensity = compact ? .00064 : .00043;
 scene.fog = new T.FogExp2(haze, fogDensity);
 const camera = new T.PerspectiveCamera(54, 1, 0.55, 8800);
 const loader = new GLTFLoader();
@@ -770,6 +772,7 @@ function meadowTexture() {
 
 const meadowMap = meadowTexture();
 function terrainTexture(name, srgb) {
+  if (compact) return null;
   const texture = textureLoader.load(assetUrl(name));
   texture.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
   texture.wrapS = texture.wrapT = T.RepeatWrapping;
@@ -929,7 +932,7 @@ function gridInterval(coordinate, origin) {
 function ground() {
   const positions = new Float32Array(gridSize ** 2 * 3);
   const colors = new Float32Array(positions.length), normals = new Float32Array(positions.length);
-  const biomes = new Float32Array(positions.length);
+  const biomes = compact ? null : new Float32Array(positions.length);
   const green = new T.Color('#6c8641'), lime = new T.Color('#97a958');
   const pine = new T.Color('#3f5740'), meadow = new T.Color('#8b9c52');
   const stone = new T.Color('#7b8077'), bank = new T.Color('#988b6e');
@@ -983,15 +986,17 @@ function ground() {
         const pigment = field.field.crop ? '#aa995d' : '#94a45a';
         color.lerp(frost.set(pigment).multiplyScalar(.84 + rows*.26), .89 * (1 - smooth(field.edge,.83,1)));
       }
-      biomes[p] = clamp(exposed * (1 - snowCover), 0, 1);
-      biomes[p + 1] = clamp(snowCover, 0, 1);
-      biomes[p + 2] = smooth(y, 88, 290) * (1 - exposed) * (1 - snowCover);
+      if (biomes) {
+        biomes[p] = clamp(exposed * (1 - snowCover), 0, 1);
+        biomes[p + 1] = clamp(snowCover, 0, 1);
+        biomes[p + 2] = smooth(y, 88, 290) * (1 - exposed) * (1 - snowCover);
+      }
       color.toArray(colors, p);
     }
   }
   Object.assign(terrainGrid, { positions, colors, normals });
   const surface = material('#ffffff', { vertexColors: true, roughness: .97 });
-  applyGroundTexture(surface);
+  if (!compact) applyGroundTexture(surface);
   const tileCells = 72, tileSize = tileCells + 1;
   const indices = [];
   for (let j = 0; j < tileCells; j++) {
@@ -1006,6 +1011,7 @@ function ground() {
       const geometry = new T.BufferGeometry();
       geometry.setIndex(index);
       for (const [name, data] of [['position', positions], ['color', colors], ['normal', normals], ['aBiome', biomes]]) {
+        if (!data) continue;
         const tile = new Float32Array(tileSize ** 2 * 3);
         for (let row = 0; row < tileSize; row++) {
           const start = ((j + row) * gridSize + i) * 3;
@@ -1516,12 +1522,12 @@ async function addRockModels() {
     loadSet('rocks-cliff-a.glb'), loadSet('rocks-cliff-b.glb')
   ]);
   const boulders = [...bouldersA, ...bouldersB];
-  const boulderBatches = scatterRocks(boulders, 152, 411, {
+  const boulderBatches = scatterRocks(boulders, compact ? 76 : 152, 411, {
     minSlope: 0, maxSlope: .8, maxY: 430, roadGap: 7.9, margin: 3, riverGap: 15,
     minScale: .55, maxScale: 2.5, spread: [.82, 1.32], sink: .2, tilt: .3, barrier: .62, spacing: 5.8
   });
   const cliffs = [...cliffA, ...cliffB];
-  const cliffBatches = scatterRocks(cliffs, 28, 977, {
+  const cliffBatches = scatterRocks(cliffs, compact ? 15 : 28, 977, {
     minSlope: .42, maxSlope: 1.32, maxY: 470, roadGap: 15, margin: 4, riverGap: 20,
     minScale: 1.05, maxScale: 2.7, sink: .42, alignSlope: true, yaw: 1.2, lean: .2, barrier: .55, spacing: 15
   });
@@ -1899,7 +1905,7 @@ function prepareGrass(prototype) {
 }
 
 function grassTile(left, top) {
-  const count = 30;
+  const count = compact ? 12 : 30;
   const geometry = new T.BufferGeometry();
   geometry.setIndex(bladeGeometry.index);
   for (const [name, attribute] of Object.entries(bladeGeometry.attributes)) geometry.setAttribute(name, attribute);
@@ -1941,11 +1947,12 @@ function updateGrass() {
   let total = 0;
   const cx = Math.floor(camera.position.x / grassTileSize);
   const cz = Math.floor(camera.position.z / grassTileSize);
-  for (let i = cx - 6; i <= cx + 6; i++) {
-    for (let j = cz - 6; j <= cz + 6; j++) {
+  const cells = compact ? 3 : 6, distance = compact ? 47 : 103;
+  for (let i = cx - cells; i <= cx + cells; i++) {
+    for (let j = cz - cells; j <= cz + cells; j++) {
       const x = (i + .5) * grassTileSize, z = (j + .5) * grassTileSize;
       if (!inBounds(x, z)) continue;
-      if (camera.position.distanceTo(V(x, groundHeight(x, z), z)) > 103) continue;
+      if (camera.position.distanceTo(V(x, groundHeight(x, z), z)) > distance) continue;
       const id = i + ',' + j;
       active.add(id);
       if (!grassTiles.has(id)) grassTiles.set(id, grassTile(i, j));
@@ -2002,9 +2009,9 @@ function prepareWoodland() {
 function updateWoodland() {
   for (const tile of woodland.values()) {
     const distance = Math.hypot(tile.x - camera.position.x, tile.z - camera.position.z);
-    const close = distance < (tile.near ? 421 : 365);
+    const close = distance < (compact ? (tile.near ? 261 : 211) : (tile.near ? 421 : 365));
     if (tile.far) {
-      tile.far.visible = !close && distance < 4100;
+      tile.far.visible = !close && distance < (compact ? 2550 : 4100);
       tile.far.castShadow = false;
     }
     if (close && !tile.near) {
@@ -2048,9 +2055,10 @@ function plantPositions() {
       group.push(transform(x, height - .17, z, scale, random() * Math.PI * 2, mix(.88, 1.32, random())));
     }
   }
-  for (let row = bounds.minZ; row < bounds.maxZ; row += 7) {
-    for (let col = bounds.minX; col < bounds.maxX; col += 7) {
-      const x = col + hash(col, row) * 6.4, z = row + hash(row, col) * 6.4;
+  const spacing = compact ? 10 : 7;
+  for (let row = bounds.minZ; row < bounds.maxZ; row += spacing) {
+    for (let col = bounds.minX; col < bounds.maxX; col += spacing) {
+      const x = col + hash(col, row) * (spacing-.6), z = row + hash(row, col) * (spacing-.6);
       if (Math.abs(x) < 1365 && z < 1250 && z > -892) continue;
       if (!inBounds(x, z) || coastDistance(x,z) < 45 || isClearing(x,z)) continue;
       const density = forestDensity(x, z);
@@ -2529,17 +2537,19 @@ function drawMap() {
 }
 
 async function start() {
-  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const renderer = new T.WebGLRenderer({ antialias: !compact, powerPreference: compact ? 'low-power' : 'high-performance' });
   const transcoder = new KTX2Loader(decoderManager).setTranscoderPath('./assets/basis/').detectSupport(renderer);
   loader.setMeshoptDecoder(MeshoptDecoder);
   loader.setKTX2Loader(transcoder);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.55));
+  viewport.dataset.graphics = compact ? 'compact' : 'full';
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.17;
   viewport.appendChild(renderer.domElement);
   const resize = () => {
     camera.aspect = viewport.clientWidth / Math.max(viewport.clientHeight, 1);
     camera.updateProjectionMatrix();
+    const pixelLimit = compact ? Math.sqrt(630000 / Math.max(1,viewport.clientWidth*viewport.clientHeight)) : 1.55;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,compact ? 1 : 1.55,pixelLimit));
     renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
   };
   window.addEventListener('resize', resize);
@@ -2549,13 +2559,13 @@ async function start() {
   const sunlight = V(-520, 342, 115);
   sun.position.copy(sunlight);
   scene.add(sun.target);
-  sun.castShadow = true;
+  sun.castShadow = !compact;
   sun.shadow.mapSize.set(3072, 3072);
   Object.assign(sun.shadow.camera, { left: -540, right: 540, top: 410, bottom: -410, near: 1, far: 1400 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = .32;
   sun.shadow.bias = -.00012;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !compact;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   scene.add(sun);
@@ -2585,7 +2595,7 @@ async function start() {
   const animateScenery = assets[4].value;
   viewport.dataset.rockModels = String(assets[5].value ?? 0);
   const walkSample = new Float32Array(7);
-  const population = createPopulation({scene,camera,groundHeight,pavement,nearestRoad,waterHeight,
+  const population = createPopulation({scene,camera,groundHeight,pavement,
     isWalkable(x,z){
       if (!inBounds(x,z) || coastDistance(x,z)<40 || occupied(x,z,.6)) return false;
       const road=nearestRoad(x,z,11);
@@ -2636,8 +2646,10 @@ async function start() {
   document.getElementById('drive').disabled=false;
   viewport.dataset.ready = 'true';
   status.hidden = true;
-  let previous = performance.now();
+  let previous = performance.now(), nextNature = -Infinity, nextMap = -Infinity, nextAudio = -Infinity;
+  const listenerRight = V(1,0,0), viewAhead = V();
   renderer.setAnimationLoop(time => {
+    if (compact && time-previous < 30) return;
     const dt = Math.min(0.06, (time - previous) / 1000);
     previous = time;
     waterTime.value = time / 1000;
@@ -2649,21 +2661,33 @@ async function start() {
     look.lerp(nextLook, factor);
     if (camera.position.distanceTo(nextEye) > 2) camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 3);
     camera.lookAt(look);
-    const {x,y,z} = camera.position;
-    const streamDistance = hasRiver(z) ? Math.hypot(x-riverX(z),y-riverY(z)) : Infinity;
-    const outletDistance = x < forkX ? Math.hypot(z-branchZ(x),y-branchY(x)) : Infinity;
-    const shoreDistance = Math.min(Math.max(0,coastDistance(x,z)), Math.abs(lakeDistance(x,z)-1)*lake.width);
-    audio.environment(Math.min(streamDistance,outletDistance),shoreDistance,y);
+    if (time >= nextAudio) {
+      const {x,y,z} = camera.position;
+      const streamDistance = hasRiver(z) ? Math.hypot(x-riverX(z),y-riverY(z)) : Infinity;
+      const outletDistance = x < forkX ? Math.hypot(z-branchZ(x),y-branchY(x)) : Infinity;
+      const shoreDistance = Math.min(Math.max(0,coastDistance(x,z)), Math.abs(lakeDistance(x,z)-1)*lake.width);
+      audio.environment(Math.min(streamDistance,outletDistance),shoreDistance,y);
+      viewAhead.subVectors(look,camera.position);
+      listenerRight.set(-viewAhead.z,0,viewAhead.x).normalize();
+      audio.population(camera.position,listenerRight,population.traffic,population.blockers,population.calls);
+      nextAudio=time+94;
+    }
     sky.position.copy(camera.position);
-    updateWoodland();
-    updateGrass();
-    if (sun.target.position.distanceTo(nextLook) > 280) {
+    if (time >= nextNature) {
+      updateWoodland();
+      updateGrass();
+      nextNature = time + (compact ? 140 : 45);
+    }
+    if (!compact && sun.target.position.distanceTo(nextLook) > 280) {
       sun.target.position.copy(nextLook);
       sun.position.copy(sunlight).add(nextLook);
       renderer.shadowMap.needsUpdate = true;
     }
     renderer.render(scene, camera);
-    drawMap();
+    if (time >= nextMap) {
+      drawMap();
+      nextMap=time+(compact?86:25);
+    }
   });
 }
 

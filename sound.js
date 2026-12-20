@@ -106,6 +106,87 @@ function mixer(ctx){
   const grit=noise(cabin,1600,.65,buffer(2,t=>(Math.random()*2-1)*(.24+.76*Math.random()**10)));
   const skid=noise(cabin,1100,6),brake=noise(cabin,1590,12);
   const breeze=noise(fx,495,.62),stream=noise(fx,1800,.5),surf=noise(fx,770,.4);
+  const passVoices=Array.from({length:2},()=>{
+    const pan=ctx.createStereoPanner();
+    pan.connect(fx);
+    const volume=gain(pan),tone=filter(volume,'lowpass',720);
+    const engine=loop(tone,motor);
+    return {pan,volume,tone,engine,car:null};
+  });
+  const calls = {
+    bird: buffer(.56,t=>{
+      const step=Math.floor(t/.17), beat=(t%.17)/.17;
+      return Math.sin(t*6.283*(2550+330*step)+22*Math.sin(beat*2.7))
+        *Math.sin(Math.PI*beat)**2*(step===3?0:.76);
+    }),
+    cow: buffer(1.47,t=>{
+      const cycle=t*6.283*(116+8*t)+2.5*Math.sin(t*16);
+      return Math.sin(Math.PI*t/1.47)**1.5*(.56*Math.sin(cycle)+.26*Math.sin(cycle*2)+.18*Math.sin(cycle*3.01));
+    }),
+    sheep: buffer(.8,t=>{
+      const cycle=t*6.283*(236-36*t)+4*Math.sin(t*30);
+      return Math.sin(Math.PI*t/.8)**.9*(.46*Math.sin(cycle)+.25*Math.sin(cycle*2)+.17*Math.sin(cycle*4))*(.82+.18*Math.sin(t*68));
+    }),
+    deer: buffer(.49,t=>{
+      const cycle=t*6.283*(168-55*t)+1.4*Math.sin(t*42);
+      return Math.min(t*52,1)*Math.exp(-t*7.7)*(.48*Math.sin(cycle)+.27*Math.sin(cycle*4)+.24*(Math.random()*2-1));
+    }),
+    fox: buffer(.42,t=>{
+      const cycle=t*6.283*(490-142*t)+3.6*Math.sin(t*47);
+      return Math.min(t*65,1)*Math.exp(-t*10.6)*(.38*Math.sin(cycle)+.23*Math.sin(cycle*3)+.26*(Math.random()*2-1));
+    })
+  };
+  const nextCall={bird:2,cow:6,sheep:4,deer:10,fox:13};
+  const callDistance={bird:125,cow:120,sheep:88,deer:92,fox:83};
+  const clampPan = n => Math.max(-1,Math.min(1,n));
+  function passingTraffic(listener,right,traffic){
+    const hear=[];
+    for (const car of traffic) {
+      const dx=car.position.x-listener.x,dy=car.position.y-listener.y,dz=car.position.z-listener.z;
+      const distance2=dx*dx+dy*dy+dz*dz;
+      if(distance2<145**2)hear.push({car,dx,dz,distance2});
+    }
+    hear.sort((a,b)=>a.distance2-b.distance2);
+    const nearest=hear.slice(0,passVoices.length);
+    for (const voice of passVoices) if(!nearest.some(item=>item.car===voice.car))voice.car=null;
+    for (const voice of passVoices) {
+      const item=voice.car ? nearest.find(entry=>entry.car===voice.car)
+        : nearest.find(entry=>!passVoices.some(other=>other.car===entry.car));
+      if(!item){smooth(voice.volume.gain,0,.2);continue;}
+      const {car,dx,dz,distance2}=item;
+      voice.car=car;
+      const distance=Math.sqrt(distance2);
+      const radial=-(car.heading.x*dx+car.heading.z*dz)*car.speed/Math.max(1,distance);
+      const doppler=343/(343-radial);
+      smooth(voice.pan.pan,clampPan((dx*right.x+dz*right.z)/Math.max(6,distance)),.085);
+      smooth(voice.volume.gain,(.11+.008*car.speed)/(1+distance2/250),.073);
+      smooth(voice.tone.frequency,260+1450/(1+distance/16),.097);
+      smooth(voice.engine.playbackRate,(.68+car.speed*.084)*doppler,.095);
+    }
+  }
+  function animalCalls(listener,right,animals,birds){
+    const found={};
+    for(const sources of [animals,birds])for(const actor of sources){
+      const {kind}=actor;
+      if(!calls[kind]||ctx.currentTime<nextCall[kind])continue;
+      const dx=actor.x-listener.x,dy=actor.y-listener.y,dz=actor.z-listener.z;
+      const distance=Math.hypot(dx,dy,dz);
+      if(distance<callDistance[kind]&&(!found[kind]||distance<found[kind].distance))found[kind]={distance,dx,dz};
+    }
+    for(const [kind,{distance,dx,dz}] of Object.entries(found)){
+      const pause=kind==='bird'?4:kind==='deer'||kind==='fox'?17:8;
+      nextCall[kind]=ctx.currentTime+pause*(.9+Math.random()*.75);
+      const pan=ctx.createStereoPanner(),gainNode=gain(pan,(kind==='bird'?.095:.20)/(1+(distance/31)**2));
+      pan.pan.value=clampPan((dx*right.x+dz*right.z)/Math.max(6,distance));
+      pan.connect(fx);
+      const source=ctx.createBufferSource();
+      source.buffer=calls[kind];
+      source.playbackRate.value=.9+Math.random()*.23;
+      source.connect(gainNode);
+      source.onended=()=>{source.disconnect();gainNode.disconnect();pan.disconnect();};
+      source.start();
+    }
+  }
   // Edvvc, Goodwood 2009, CC BY-SA 3.0. Loop edits and attribution in alpen-assets.html.
   const recordings=[];
   const inlet=noise(cabin,2300,1.8);
@@ -143,6 +224,10 @@ function mixer(ctx){
       stream(.165/(1+(distance/24)**2));
       const swell = .5 + .32*Math.sin(ctx.currentTime*.77) + .18*Math.sin(ctx.currentTime*1.63);
       surf((.06+.13*swell)/(1+(shore/83)**2),510+420*swell);
+    },
+    population(listener,right,traffic,animals,birds){
+      passingTraffic(listener,right,traffic);
+      animalCalls(listener,right,animals,birds);
     },
     stop(){smooth(car.gain,0,.08);gear=previous=previousGas=boost=0;},
     hit(speed){
@@ -236,6 +321,7 @@ export function createAudio(){
     if(e.code==='KeyM'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){start();muted=!muted;apply();}
   });
   apply();
-  return {start,drive:(...args)=>bus?.drive(...args),stop:()=>bus?.stop(),hit:v=>bus?.hit(v),environment:(...args)=>bus?.environment(...args)};
+  return {start,drive:(...args)=>bus?.drive(...args),stop:()=>bus?.stop(),hit:v=>bus?.hit(v),
+    environment:(...args)=>bus?.environment(...args),population:(...args)=>bus?.population(...args)};
 }
 

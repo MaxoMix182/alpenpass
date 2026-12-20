@@ -98,13 +98,21 @@ function pedestrian(color, pack) {
         limb.box(color,0,-.17,0,.116,.34,.109);
         limb.box(skin,0,-.36,0,.10,.14,.096);
       }else{
-        limb.box('#505453',0,-.39,0,.143,.79,.153);
-        limb.box(boots,0,-.81,.045,.147,.117,.25);
+        limb.box('#505453',0,-.22,0,.146,.44,.155);
       }
       const part=limb.finish();
       part.userData.lightweight=true;
       part.name=arm?'arm':'leg';
       part.position.set(sign*(arm?.263:.101),arm?1.43:.87,0);
+      if(!arm){
+        const shin=assembly();
+        shin.box('#505453',0,-.177,0,.133,.36,.146);
+        shin.box(boots,0,-.375,.046,.147,.117,.25);
+        const knee=shin.finish();
+        knee.userData.lightweight=true;
+        knee.position.y=-.44;
+        part.add(knee);
+      }
       model.add(part);
     }
   }
@@ -135,6 +143,7 @@ function bird(pale) {
 
 function woodlandAnimal(fox, antlers) {
   const body = assembly();
+  const head = assembly();
   const shape = new T.SphereGeometry(1,8,6);
   const coat = fox ? '#af4c28' : '#997051';
   const cream = fox ? '#efcf9c' : '#e5ccac';
@@ -147,37 +156,42 @@ function woodlandAnimal(fox, antlers) {
   const neckEnd = point(0,fox?.55:1.13,fox?.33:.48);
   const neckTilt = new T.Quaternion().setFromUnitVectors(point(0,1,0),
     neckEnd.clone().sub(point(0,shoulder,.22)).normalize());
-  body.part(shape,coat,point(0,shoulder,.22).lerp(neckEnd,.5),point(fox?.102:.134,fox?.17:.285,fox?.088:.117),neckTilt);
+  head.part(shape,coat,point(0,shoulder,.22).lerp(neckEnd,.5),point(fox?.102:.134,fox?.17:.285,fox?.088:.117),neckTilt);
   const headY=fox?.58:1.16, headZ=fox?.41:.52;
-  body.part(shape,coat,point(0,headY,headZ),point(fox?.118:.112,fox?.10:.112,fox?.156:.139));
-  body.part(shape,cream,point(0,headY-.044,headZ+.105),point(.072,.048,fox?.135:.108));
-  body.part(shape,dark,point(0,headY-.02,headZ+(fox?.231:.204)),point(.037,.028,.03));
+  head.part(shape,coat,point(0,headY,headZ),point(fox?.118:.112,fox?.10:.112,fox?.156:.139));
+  head.part(shape,cream,point(0,headY-.044,headZ+.105),point(.072,.048,fox?.135:.108));
+  head.part(shape,dark,point(0,headY-.02,headZ+(fox?.231:.204)),point(.037,.028,.03));
   const ear = new T.ConeGeometry(1,1,4);
   for(const sign of [-1,1]){
     const tilt=new T.Quaternion().setFromAxisAngle(point(0,0,1),-sign*(fox?.24:.5));
-    body.part(ear,coat,point(sign*.085,headY+.139,headZ-.051),point(fox?.052:.066,fox?.18:.23,.04),tilt);
-    body.part(ear,cream,point(sign*.09,headY+.13,headZ-.025),point(.034,fox?.118:.163,.012),tilt);
-    body.part(shape,dark,point(sign*.093,headY+.025,headZ+.087),point(.023,.026,.032));
+    head.part(ear,coat,point(sign*.085,headY+.139,headZ-.051),point(fox?.052:.066,fox?.18:.23,.04),tilt);
+    head.part(ear,cream,point(sign*.09,headY+.13,headZ-.025),point(.034,fox?.118:.163,.012),tilt);
+    head.part(shape,dark,point(sign*.093,headY+.025,headZ+.087),point(.023,.026,.032));
     if(antlers){
       const base=point(sign*.064,headY+.079,headZ+.015);
       const joint=point(sign*.094,headY+.274,headZ-.072);
       const tip=point(sign*.118,headY+.404,headZ-.165);
-      body.beam('#827667',base,joint,.021);
-      body.beam('#827667',joint,tip,.017);
-      body.beam('#827667',joint,point(sign*.12,headY+.334,headZ+.019),.016);
+      head.beam('#827667',base,joint,.021);
+      head.beam('#827667',joint,tip,.017);
+      head.beam('#827667',joint,point(sign*.12,headY+.334,headZ+.019),.016);
     }
   }
   const model=body.finish();
   model.userData.lightweight=true;
   for(const front of [true,false])for(const sign of [-1,1]){
     const leg=assembly();
+    const shin=assembly();
     const length=fox?.38:.70, width=fox?.043:.052;
     leg.beam(coat,point(0,.01,0),point(0,-length*.54,front?0:-.075),width*1.35);
-    leg.beam(dark,point(0,-length*.54,front?0:-.075),point(0,-length+.045,0),width*.77);
-    leg.box(dark,0,-length+.035,.018,width*1.31,.064,.087);
+    shin.beam(dark,point(0,0,0),point(0,-length*.46+.045,front?0:.075),width*.77);
+    shin.box(dark,0,-length*.46+.035,front?.018:.093,width*1.31,.064,.087);
     const limb=leg.finish();
     limb.userData.lightweight=true;
     limb.position.set(sign*(fox?.099:.126),length,front?halfBody*.62:-halfBody*.67);
+    const hock=shin.finish();
+    hock.userData.lightweight=true;
+    hock.position.set(0,-length*.54,front?0:-.075);
+    limb.add(hock);
     model.add(limb);
   }
   if(fox){
@@ -190,6 +204,11 @@ function woodlandAnimal(fox, antlers) {
     tail.userData.lightweight=true;
     model.add(tail);
   }
+  const face=head.finish();
+  face.userData.lightweight=true;
+  face.position.set(0,shoulder,.22);
+  face.geometry.translate(0,-shoulder,-.22);
+  model.add(face);
   return model;
 }
 
@@ -211,7 +230,7 @@ function createWildlife(scene, groundHeight, isWalkable, sites) {
       const model=models[fox?2:i===0&&site%2===0?1:0].clone();
       model.scale.setScalar(.91+.085*Math.sin(i+site*2.3));
       scene.add(model);
-      animals.push({model,phase:(site*.39+i/count)*tau,pace:.9+.06*i,walk:0,blocker:{r:fox?.30:.49}});
+      animals.push({model,phase:(site*.39+i/count)*tau,gait:i*1.1,pace:.9+.06*i,walk:0,alert:0,blocker:{r:fox?.30:.49,kind:fox?'fox':'deer'}});
     }
     herds.push({path,fox,animals});
   }
@@ -238,11 +257,23 @@ function createWildlife(scene, groundHeight, isWalkable, sites) {
           const vx=Math.sin(heading),vz=Math.cos(heading);
           const slope=groundHeight(x+vx*.44,z+vz*.44)-groundHeight(x-vx*.44,z-vz*.44);
           const magnitude=Math.min(1,animal.walk/.39);
-          model.position.set(x,y+.013+.028*magnitude*Math.abs(Math.sin(animal.phase*39)),z);
-          model.rotation.set(-Math.atan2(slope,.88),heading,0,'YXZ');
-          const stride=Math.sin(animal.phase*39)*magnitude;
-          for(let leg=0;leg<4;leg++)model.children[leg].rotation.x=stride*((leg===0||leg===3)?1:-1)*.84;
-          if(fox)model.children[4].rotation.y=.3*Math.sin(time*1.8+i);
+          const speed=animal.walk*animal.pace*Math.hypot(path.rx*Math.cos(animal.phase),path.rz*Math.sin(animal.phase));
+          animal.gait+=speed*dt*tau/(fox?.77:1.13);
+          animal.alert=T.MathUtils.lerp(animal.alert,Number(startled),1-Math.exp(-dt*5));
+          const beat=animal.gait;
+          model.position.set(x,y+.015+(.023+.056*animal.alert)*magnitude*Math.sin(beat)**2,z);
+          model.rotation.set(-Math.atan2(slope,.88)+.06*animal.alert*Math.cos(beat),heading,.035*magnitude*Math.sin(beat),'YXZ');
+          for(let leg=0;leg<4;leg++){
+            const phase=beat+leg*Math.PI*.5 + Math.floor(leg/2)*Math.PI*.5*animal.alert;
+            const limb=model.children[leg];
+            limb.rotation.x=Math.sin(phase)*magnitude*(.48+.38*animal.alert);
+            limb.children[0].rotation.x=Math.max(0,Math.cos(phase))*magnitude*(leg<2?-.72:.82);
+          }
+          const face=model.children.at(-1);
+          const sniff=(1-animal.alert)*(1-magnitude)*(.45+.45*Math.sin(time*.59+i));
+          face.rotation.set(sniff*.95+.06*Math.sin(beat)*magnitude-.12*animal.alert,
+            .25*Math.sin(time*.84+i)*(1-magnitude),0,'YXZ');
+          if(fox)model.children[4].rotation.y=.25*Math.sin(beat+.35)*magnitude+.12*Math.sin(time*2.1+i);
           Object.assign(blocker,{x,y,z});
           blockers.push(blocker);
         }
@@ -251,8 +282,8 @@ function createWildlife(scene, groundHeight, isWalkable, sites) {
   };
 }
 
-export function createPopulation({scene,camera,groundHeight,pavement,nearestRoad,waterHeight,isWalkable,circuits,walkSites,birdSites,wildSites}) {
-  const blockers=[];
+export function createPopulation({scene,camera,groundHeight,pavement,isWalkable,circuits,walkSites,birdSites,wildSites}) {
+  const blockers=[], calls=[];
   const prototypes=paintColors.map((color,i)=>roadCar(color,i%3));
   const traffic=[];
   for(const [routeIndex,{legs,count,speed}] of circuits.entries()){
@@ -284,7 +315,7 @@ export function createPopulation({scene,camera,groundHeight,pavement,nearestRoad
       if(!pair)continue;
       const model=pedestrian(jackets[(site+i*3)%jackets.length],site>2);
       scene.add(model);
-      walkers.push({...pair,model,phase:site*.37+i*.71,blocker:{r:.34},heading:0});
+      walkers.push({...pair,model,phase:site*.37+i*.71,gait:i*.89,blocker:{r:.34},heading:0});
     }
   }
   const birds=[];
@@ -292,7 +323,7 @@ export function createPopulation({scene,camera,groundHeight,pavement,nearestRoad
     for(let i=0;i<5;i++){
       const model=bird(pale);
       scene.add(model);
-      birds.push({x,z,height,radius,phase:site*1.1+i*.11,model});
+      birds.push({x,z,height,radius,phase:site*1.1+i*.11,model,caller:i===0});
     }
   }
   const wildlife=createWildlife(scene,groundHeight,isWalkable,wildSites);
@@ -332,8 +363,9 @@ export function createPopulation({scene,camera,groundHeight,pavement,nearestRoad
       }
     }
   }
-  return {blockers,counts:{traffic:traffic.length,walkers:walkers.length,birds:birds.length,...wildlife.counts},update(time,dt,driver) {
+  return {blockers,calls,traffic,counts:{traffic:traffic.length,walkers:walkers.length,birds:birds.length,...wildlife.counts},update(time,dt,driver) {
     blockers.length=0;
+    calls.length=0;
     updateTraffic(dt,driver);
     for(const person of walkers) {
       const {model,start,end,phase,blocker}=person;
@@ -346,18 +378,27 @@ export function createPopulation({scene,camera,groundHeight,pavement,nearestRoad
       const angle=Math.atan2(Math.sin(heading-person.heading),Math.cos(heading-person.heading));
       person.heading+=angle*(1-Math.exp(-dt*9));
       model.rotation.y=person.heading;
-      const stride=Math.sin(time*8.6+phase*3)*Math.min(1,Math.abs(moving)*1.5);
-      model.position.y=groundHeight(model.position.x,model.position.z)+.037+.035*Math.abs(stride);
-      model.children.forEach((limb,i)=>{limb.rotation.x=stride*(i%2?.40:-.68)*(i<2?1:-1);});
+      const speed=start.distanceTo(end)*.2254*Math.abs(moving);
+      const motionWeight=Math.min(1,speed/1.1);
+      person.gait+=dt*speed*tau/1.35;
+      const stride=Math.sin(person.gait)*motionWeight;
+      model.position.y=groundHeight(model.position.x,model.position.z)+.024+.043*stride*stride;
+      model.rotation.z=.035*stride;
+      model.children.forEach((limb,i)=>{
+        const side=i<2?1:-1;
+        limb.rotation.x=stride*(i%2?.40:-.57)*side;
+        if(i%2===0)limb.children[0].rotation.x=-.83*Math.max(0,Math.cos(person.gait)*side)*motionWeight;
+      });
       Object.assign(blocker,{x:model.position.x,y:model.position.y,z:model.position.z});
       blockers.push(blocker);
     }
-    for(const {x,z,height,radius,phase,model} of birds){
+    for(const {x,z,height,radius,phase,model,caller} of birds){
       model.visible=Math.hypot(x-camera.position.x,z-camera.position.z)<510;
       if(!model.visible)continue;
       const orbit=time*.13+phase;
       const px=x+Math.sin(orbit)*radius,pz=z+Math.cos(orbit)*radius*.72;
       model.position.set(px,Math.max(height+Math.sin(orbit*2.1)*4,groundHeight(px,pz)+13),pz);
+      if(caller)calls.push({x:px,y:model.position.y,z:pz,kind:'bird'});
       model.rotation.y=Math.atan2(Math.cos(orbit),-.72*Math.sin(orbit));
       model.rotation.z=-.19;
       const flap=Math.sin(time*9.1+phase*13)*(.25+.55*Math.max(0,Math.sin(time*.7+phase)));
