@@ -1,6 +1,7 @@
 import {createAudio} from './sound.js';
 const audio=createAudio();
 import {createDriver} from './drive.js';
+import { createScenery } from './scenery.js';
 let driver;
 const treeMatrices=[], barriers=[{x:150,z:835,r:1.55}];
 import * as T from 'three';
@@ -12,8 +13,9 @@ const viewport = document.querySelector('#viewport');
 const status = document.querySelector('#status');
 const scene = new T.Scene();
 const haze = new T.Color('#b5cdd1');
-scene.fog = new T.FogExp2(haze, 0.00087);
-const camera = new T.PerspectiveCamera(54, 1, 0.55, 4600);
+const fogDensity = .00043;
+scene.fog = new T.FogExp2(haze, fogDensity);
+const camera = new T.PerspectiveCamera(54, 1, 0.55, 8800);
 const loader = new GLTFLoader();
 const textureLoader = new T.TextureLoader();
 const assetUrl = name => globalThis.alpenAssets?.[name] ?? './assets/' + name;
@@ -24,6 +26,12 @@ const clamp = T.MathUtils.clamp;
 const mix = T.MathUtils.lerp;
 const smooth = T.MathUtils.smoothstep;
 const material = (color, options = {}) => new T.MeshStandardMaterial({ color, roughness: 0.92, ...options });
+const bounds = { minX: -3160, maxX: 3100, minZ: -3115, maxZ: 3025 };
+const inBounds = (x, z) => x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
+const seaLevel = 0;
+const coastX = z => -3177 + 37 * Math.sin(z * .0032) + 22 * Math.sin(z * .0093);
+const coastDistance = (x, z) => x - coastX(z);
+const cliffNode = (z, y, setback = 66) => [coastX(z) + setback, y, z];
 
 let seed = 19395;
 function random() {
@@ -97,6 +105,69 @@ const forestRoad = route([
   [-439,41,295],[-485,43,347],[-544,45,338],[-586,47,354],[-605,48,399],
   [-653,48,427],[-682,47,477],[-744,46,489],[-773,47,537],[-823,48,555]
 ],6.8);
+const coastJunction = [-2490, 194, -1840];
+const alpineJunction = [1140, 443, -2410];
+const coastFork = cliffNode(-1450, 145);
+const coastRoad = route([
+  [-1168,58,343], [-1440,83,290], [-1720,91,380], [-2160,108,500],
+  [-2550,118,470], [-2850,121,250], cliffNode(80,124,84), cliffNode(-240,127),
+  cliffNode(-565,131), cliffNode(-860,135), cliffNode(-1160,139), coastFork,
+  [-2975,155,-1640], [-2780,177,-1720], coastJunction, [-2190,198,-1730],
+  [-1910,175,-1480], [-1630,145,-1130], [-1420,110,-700], [-1110,92,-260], [-1040,72,194]
+], 9.4);
+const northRoad = route([
+  coastJunction, [-2350,224,-2060], [-1960,261,-2340], [-1550,250,-2530],
+  [-1180,226,-2780], [-746,231,-2850], [-425,198,-2650], [15,173,-2500],
+  [440,236,-2580], [750,305,-2750], [1010,373,-2720], alpineJunction
+], 8.6);
+const alpineRoad = route([
+  [1210,70,-206], [1530,120,-465], [1720,175,-740], [1930,230,-1000],
+  [2290,300,-1220], [2600,392,-1550], [2735,438,-1780], [2690,480,-1970],
+  [2525,517,-2030], [2350,553,-1930], [2200,585,-1795], [2050,612,-1790],
+  [1930,635,-1900], [1940,655,-2060], [1815,635,-2180], [1580,575,-2310],
+  [1400,505,-2470], alpineJunction, [1040,391,-2210], [1200,338,-2030],
+  [1510,273,-1850], [1500,215,-1480], [1390,154,-1080], [1205,98,-780], [925,93,-355]
+], 9.4);
+const southRoad = route([
+  [-642,44,869], [-1000,77,1220], [-1510,123,1720], [-2110,137,2190],
+  [-2660,110,2590], [-2250,96,2830], [-1730,90,2790], [-1060,77,2530],
+  [-420,55,2300], [170,51,2340], [748,82,2650], [1360,112,2780],
+  [1950,128,2650], [2470,142,2250], [2740,151,1710], [2610,142,1290],
+  [2240,110,1000], [1800,94,880], [1390,85,820], [1050,85,672]
+], 8.2);
+const headland = route([
+  [-2850,121,250], cliffNode(510,126), cliffNode(830,113), cliffNode(1120,119),
+  cliffNode(1420,126), cliffNode(1690,137,85), cliffNode(1970,137),
+  cliffNode(2250,117), [-2885,110,2430], [-2660,110,2590]
+], 8.6);
+const seaRoad = route([
+  coastFork, cliffNode(-1610,142,58), cliffNode(-1780,136,54),
+  cliffNode(-1920,128,56), cliffNode(-2030,120,58)
+], 7.6);
+const timberTrail = route([
+  [-2160,108,500], [-2000,94,676], [-2030,85,890], [-1880,81,970],
+  [-1660,103,910], [-1560,111,1060], [-1670,129,1300], [-1510,123,1720]
+], 7.6);
+const foothills = route([
+  [553,40,1000], [715,62,1190], [887,67,1270], [990,59,1530],
+  [868,49,1730], [980,54,1900], [1240,82,1960], [1355,96,2120],
+  [1280,99,2460], [1360,112,2780]
+], 8.6);
+const eastRim = route([
+  [2740,151,1710], [2890,148,1650], [2980,120,1390], [2820,87,1040], [2910,65,780],
+  [2780,51,425], [2470,46,345], [2380,54,155], [2520,71,-110],
+  [2780,99,-270], [2810,138,-495], [2540,165,-670], [2240,189,-665],
+  [1930,230,-1000]
+], 8.8);
+const forestLink = route([
+  [-1630,145,-1130], [-1330,156,-1290], [-1070,141,-1220], [-950,128,-1010],
+  [-742,113,-927], [-643,100,-790], [-740,113,-610], [-700,125,-370], [-573,115,-126]
+], 7.4);
+const outerDirt = [southRoad, timberTrail, forestLink];
+const outerAsphalt = [coastRoad, northRoad, alpineRoad, headland, seaRoad, foothills, eastRim];
+const newRoads = [...outerAsphalt, ...outerDirt];
+const outerJunctions = newRoads.flatMap(road => [road.points[0], road.points.at(-1)]);
+const asphaltRoads = [east, ridgeRoad, ...outerAsphalt];
 // Match the elevation of the main village road at every junction.
 function villageLane(nodes) {
   return route(nodes.map(([x,z])=>{
@@ -109,12 +180,34 @@ const southLane=villageLane([[83,845],[80,867],[96,883],[117,882],[137,870],[159
 const lanes=[northLane,southLane,
   villageLane([[144,843],[161,831],[165,814],[182,802],[196,779]]),
   villageLane([[117,882],[123,897],[145,907],[151,923]])];
-const roads = [pass, gravel, east, west, ridgeRoad, forestRoad,...lanes];
-const dirtRoads = new Set([gravel, west, forestRoad]);
+const roads = [pass, gravel, east, west, ridgeRoad, forestRoad, ...lanes, ...newRoads];
+const dirtRoads = new Set([gravel, west, forestRoad, ...outerDirt]);
+const riverStart = -2940, riverEnd = 1770;
+const hasRiver = z => z >= riverStart && z <= riverEnd;
+const lake = { x: -40, z: 1835, width: 260, length: 270, y: -9.1 };
 const riverX = z => -28 + 33 * Math.sin(z * 0.0092 + 0.9) + 15 * Math.sin(z * 0.021 - 1.2)
-  - 36 * Math.exp(-(((z - 140) / 85) ** 2));
-const riverY = z => 3.2 - (z - 140) * 0.009 + 2.45 * (1 - smooth(z, 91, 96)) + 1.15 * (1 - smooth(z, 83, 87));
-const riverWidth = z => 11.6 + 4.2 * (0.5 + 0.5 * Math.sin(z * 0.024));
+  - 36 * Math.exp(-(((z - 140) / 85) ** 2)) - 185 * smooth(-z, 2240, 2940);
+const riverY = z => Math.max(lake.y, 3.2 - (z - 140) * .009)
+  + 2.45 * (1 - smooth(z, 91, 96)) + 1.15 * (1 - smooth(z, 83, 87))
+  + 142 * smooth(-z, 1460, 2960);
+const riverWidth = z => 11.6 + 4.2 * (0.5 + 0.5 * Math.sin(z * .024)) + 12 * smooth(-z, 1370, 1610);
+const riverBank = z => riverWidth(z) * .80 * mix(.2, 1, smooth(z, riverStart, riverStart + 70));
+const forkZ = -2700, forkX = riverX(forkZ), mouthX = -3290;
+const branchProgress = x => clamp((forkX - x) / (forkX - mouthX), 0, 1);
+const branchZ = x => mix(forkZ, -2990, smooth(branchProgress(x), 0, .34))
+  + 38 * Math.sin(branchProgress(x) * 21) * smooth(branchProgress(x), 0, .25);
+const branchY = x => mix(riverY(forkZ), seaLevel - .5, branchProgress(x));
+const outletLevel = (x, z) => mix(riverY(z), branchY(x), smooth(forkX - x, 20, 110));
+const outletBank = 22;
+const onNorthViaduct = (road, point) => road === northRoad && Math.abs(point.x - riverX(point.z)) < 60;
+const lakeDistance = (x, z) => Math.hypot((x - lake.x + 27 * Math.sin((z - lake.z) / 85)) / lake.width,
+  (z - lake.z) / lake.length);
+function waterHeight(x, z) {
+  if (lakeDistance(x, z) < 1) return lake.y;
+  if (x >= mouthX && x <= forkX && Math.abs(z - branchZ(x)) < outletBank) return outletLevel(x, z);
+  if (hasRiver(z) && Math.abs(x - riverX(z)) < riverBank(z)) return riverY(z);
+  return -Infinity;
+}
 
 const lodge = { x: -100, z: 92, y: 15 };
 
@@ -123,13 +216,15 @@ function forestDensity(x, z) {
   const u = x + 65 * (noise(x / 82, z / 97) - .5);
   const v = z + 82 * (noise(x / 113 + 9, z / 67) - .5);
   const corridor = Math.abs(x - riverX(z));
-  const belt = smooth(corridor, 16, 51) * (1 - smooth(corridor, 1270, 1490));
+  const belt = hasRiver(z) ? smooth(corridor, 16, 51) : 1;
   const canopy = noise(u / 108 + 15, v / 179 - 7) * .53
     + noise(u / 55 - 8, v / 72) * .31 + noise(x / 18, z / 19) * .16;
   const clearing = smooth(Math.hypot((x - lodge.x) * .71, z - lodge.z), 18, 45);
   const westBank = smooth(-x, 30, 75) * smooth(-z, -70, 65);
   const gap = smooth(Math.hypot(x - 30, z - 180), 35, 54);
-  return belt * clearing * gap * smooth(canopy + .09 * westBank, .405, .59);
+  const valley = 1 - smooth(Math.max(Math.abs(x), Math.abs(z)), 750, 1450);
+  return belt * clearing * gap * smooth(coastDistance(x, z), 46, 135)
+    * smooth(canopy + .09 * westBank * valley, .405, .59);
 }
 
 function meadowDensity(x, z) {
@@ -139,15 +234,16 @@ function meadowDensity(x, z) {
 }
 
 const roadBins = new Map();
-const binSize = 26;
-const key = (x, z) => Math.floor(x / binSize) + ',' + Math.floor(z / binSize);
+const binSize = 40;
+const roadBin = (x, z) => x * 2048 + z;
 for (const road of roads) {
   for (let i = 1; i < road.points.length; i++) {
     const a = road.points[i - 1], b = road.points[i];
     const bridge = (road === gravel && (a.x + b.x) / 2 < 9 && (a.x + b.x) / 2 > -52)
-      || (road === west && Math.abs(a.x - riverX(847)) < 29);
-    const segment = { a, b, bridge, dirt:dirtRoads.has(road)||lanes.includes(road), width: road.width };
-    const id = key(a.x, a.z);
+      || (road === west && Math.abs(a.x - riverX(847)) < 29)
+      || onNorthViaduct(road, a);
+    const segment = { a, b, bridge, dirt:dirtRoads.has(road)||lanes.includes(road), width: road.width, outer: newRoads.includes(road) };
+    const id = roadBin(Math.floor(a.x / binSize), Math.floor(a.z / binSize));
     if (!roadBins.has(id)) roadBins.set(id, []);
     roadBins.get(id).push(segment);
   }
@@ -159,14 +255,14 @@ function nearestRoad(x, z, maxDistance = 36, includeBridge = true) {
   const radius = Math.ceil(maxDistance / binSize);
   for (let dx = -radius; dx <= radius; dx++) {
     for (let dz = -radius; dz <= radius; dz++) {
-      for (const segment of roadBins.get((bx + dx) + ',' + (bz + dz)) ?? []) {
+      for (const segment of roadBins.get(roadBin(bx + dx, bz + dz)) ?? []) {
         if (segment.bridge && !includeBridge) continue;
         const { a, b } = segment, sx = b.x - a.x, sz = b.z - a.z;
         const t = clamp(((x - a.x) * sx + (z - a.z) * sz) / (sx * sx + sz * sz), 0, 1);
         const distance = (x - mix(a.x, b.x, t)) ** 2 + (z - mix(a.z, b.z, t)) ** 2;
         if (distance < closest) {
           closest = distance;
-          best = { distance: Math.sqrt(distance), y: mix(a.y, b.y, t), bridge:segment.bridge, dirt:segment.dirt, width: segment.width };
+          best = { distance: Math.sqrt(distance), y: mix(a.y, b.y, t), bridge:segment.bridge, dirt:segment.dirt, width: segment.width, outer: segment.outer };
         }
       }
     }
@@ -175,6 +271,70 @@ function nearestRoad(x, z, maxDistance = 36, includeBridge = true) {
 }
 
 const hill = (x, z, cx, cz, wx, wz, height) => height * Math.exp(-(((x - cx) / wx) ** 2 + ((z - cz) / wz) ** 2));
+function outerHills(x, z) {
+  const massif = hill(x, z, 1940, -2300, 1340, 790, 675);
+  const ridges = noise(x / 110, z / 180) * 2 - 1;
+  const crest = z + 2280 + 145 * Math.sin(x / 303) + 60 * ridges;
+  const ridge = hill(x, crest, 1540, 0, 1690, 330, 228);
+  return (massif + ridge) * (1 + ridges * .15)
+    + hill(x, z, 520, -2180, 390, 320, 420)
+    + hill(x, z, 1120, -1950, 310, 285, 365)
+    + hill(x, z, 2920, -2250, 398, 342, 534)
+    + hill(x, z, 2130, -2200, 265, 300, 490)
+    + hill(x, z, 2440, -2350, 194, 273, 278)
+    + hill(x, z, 1760, -2440, 250, 210, 220)
+    + hill(x, z, -1960, -2150, 850, 710, 287)
+    + hill(x, z, -2540, 170, 700, 1340, 135)
+    + hill(x, z, -2110, 1660, 900, 870, 125)
+    + hill(x, z, 2220, 1930, 860, 850, 179)
+    + hill(x, z, 2470, -420, 655, 775, 132)
+    + hill(x, z, 970, 2270, 720, 585, 110)
+    + hill(x, z, -1050, -1020, 620, 594, 164)
+    + smooth(Math.max(Math.abs(x), Math.abs(z)), 1150, 1700)
+      * (22 + 49 * noise(x / 315, z / 260) + 15 * noise(x / 110, z / 85));
+}
+
+// Shape broad valleys around the routes before cutting the narrow roadbed.
+// Accumulate overlapping slopes on a coarse grid so neighbouring bends blend.
+const contourStep = 32, contourSize = 225;
+const contourWeight = new Float32Array(contourSize ** 2);
+const contourLevel = new Float32Array(contourWeight.length);
+for (const road of [...newRoads, pass, gravel, west, ridgeRoad, east, forestRoad]) {
+  for (let i = 0; i < road.points.length; i += 12) {
+    const p = road.points[i];
+    const cx = p.x / contourStep + 112, cz = p.z / contourStep + 112;
+    const radius = road === alpineRoad || road === northRoad ? 8 : 6;
+    for (let j = Math.ceil(cz - radius); j <= cz + radius; j++) {
+      for (let k = Math.ceil(cx - radius); k <= cx + radius; k++) {
+        const weight = Math.max(0, 1 - ((k - cx) ** 2 + (j - cz) ** 2) / radius ** 2) ** 3;
+        const index = j * contourSize + k;
+        contourWeight[index] += weight;
+        contourLevel[index] += weight * p.y;
+      }
+    }
+  }
+}
+function shapeValley(x, z, y) {
+  const u = x / contourStep + 112, v = z / contourStep + 112;
+  const i = Math.floor(u), j = Math.floor(v);
+  if (i < 0 || j < 0 || i >= contourSize - 1 || j >= contourSize - 1) return y;
+  const a = i + j * contourSize, b = a + contourSize;
+  const sample = grid => mix(mix(grid[a], grid[a + 1], u - i), mix(grid[b], grid[b + 1], u - i), v - j);
+  const weight = sample(contourWeight);
+  if (weight < .001) return y;
+  const level = sample(contourLevel) / weight;
+  const relief = clamp(y - level, -18, 30) + (noise(x / 64, z / 53) - .5) * 9 * smooth(Math.abs(y-level),9,32);
+  return mix(y, level + relief, smooth(weight, 0, 4));
+}
+
+function channelTerrain(y, water, distance, bank, slopeWidth) {
+  const bed = water - 3.4 + 6.1 * smooth(distance, bank * .46, bank + 3);
+  const shoulder = water + 2.7 + .32 * Math.max(0, distance - bank - 3);
+  const bankHeight = mix(bed, Math.max(water + 2.7, Math.min(y, shoulder)),
+    smooth(distance, bank + 3, bank + 13));
+  return mix(bankHeight, y, smooth(distance, bank + 14, slopeWidth));
+}
+
 function heightAt(x, z, grade = true) {
   const distance = Math.abs(x - riverX(z));
   const channel = riverWidth(z);
@@ -195,21 +355,77 @@ function heightAt(x, z, grade = true) {
     hill(x, z, 42, -806, 270, 234, 117) +
     hill(x, z, -32, -1320, 620, 280, 100);
   const detail = (noise(x / 70, z / 70) - 0.45) * 15 + (noise(x / 22, z / 22) - 0.5) * 3.8;
-  const meadow = 7.2 - (z - 140) * .009 + hill(x, z, -133, 211, 57, 34, 8) + hill(x, z, 63, 24, 33, 75, 4) + hills * mix(0.035, 1, smooth(distance, 12, 142))
+  const riverBlend = smooth(z, -1560, -1440) * (1 - smooth(z, 1570, riverEnd));
+  const meadow = 7.2 - (clamp(z, -1440, 1440) - 140) * .009 + hill(x, z, -133, 211, 57, 34, 8) + hill(x, z, 63, 24, 33, 75, 4) + hills * mix(1, mix(0.035, 1, smooth(distance, 12, 142)), riverBlend)
     + detail * mix(0.35, 1, smooth(distance, 20, 180));
-  let y = mix(riverY(z) - 2.5, Math.max(riverY(z) + 2.8, meadow), smooth(distance, channel * 0.62, channel * 0.9 + 12));
-  if(grade) y=terrace(x,z,y);
-  const near = grade ? nearestRoad(x, z, 43, false) : null;
+  let y = mix(meadow, mix(riverY(z) - 2.5, Math.max(riverY(z) + 2.8, meadow),
+    smooth(distance, channel * 0.62, channel * 0.9 + 12)), riverBlend) + outerHills(x, z);
+  y = shapeValley(x, z, y);
+  const coast = coastDistance(x, z);
+  if (coast < 150) {
+    const bluff = Math.max(y, 93 + 39 * noise(x / 81, z / 110));
+    y = mix(seaLevel - 22, mix(bluff, y, smooth(coast, 35, 150)), smooth(coast, -10, 32));
+  }
+  const central = x > -1680 && x < 1680 && z > -1740 && z < 1620;
+  if (grade && (central || isClearing(x,z))) y = terrace(x, z, y);
+  const near = grade && coast > 25 ? nearestRoad(x, z, 80, false) : null;
   if (near) {
-    const blend = Math.max(smooth(near.distance, near.width / 2 + 7, 42),
-      1 - smooth(distance, channel * 0.76, channel * 1.15));
-    y = mix(near.y - 0.42, y, blend);
+    const margin = smooth(Math.max(Math.abs(x) - 1680, Math.abs(z + 60) - 1680), -70, -5);
+    const blend = Math.max(1 - smooth(coast, 25, 38),
+      smooth(near.distance, near.width / 2 + 7 + 14 * margin, near.outer ? 79 : 42 + 27 * smooth(near.y,35,110)),
+      riverBlend * (1 - smooth(distance, channel * 0.76, channel * 1.15)));
+    y = mix(near.y - (near.outer ? .34 + .22 * margin : .42), y, blend);
+    // At a fork the grid can interpolate between two different gradients.
+    // Leave room beneath both shoulders, including the coarser outer cells.
+    for (const junction of outerJunctions) {
+      if (Math.abs(x - junction.x) > 40 || Math.abs(z - junction.z) > 40) continue;
+      y -= .89 * (1 - smooth(Math.hypot(x - junction.x, z - junction.z), 21, 43));
+    }
+  }
+  if (z > riverStart - 25 && z <= riverEnd && distance < 87) {
+    const bank = riverBank(z);
+    const followBank = smooth(z, riverStart - 25, riverStart)
+      * (1 - smooth(z, 1615, riverEnd));
+    const channelY = channelTerrain(y, riverY(z), distance, bank, z < -1400 ? 87 : bank + 34);
+    y = mix(z < 1615 ? y : Math.min(y, channelY), channelY, followBank);
+  }
+  if (x > mouthX - 10 && x < forkX + 25 && z < -2630) {
+    const bank = channelTerrain(y, outletLevel(x, z), Math.abs(z - branchZ(x)), outletBank, 94);
+    const merging = smooth(x, forkX - 48, forkX);
+    const intoSea = smooth(x, coastX(z) - 28, coastX(z) + 10);
+    y = mix(y, mix(Math.min(y, bank), bank, (1 - merging) * intoSea),
+      1 - smooth(x, forkX, forkX + 25));
+  }
+  if (z > 1480 && z < 2190) {
+    const basin = lakeDistance(x, z);
+    if (basin < 1.30) {
+      const bottom = lake.y + (basin - .98) * 18;
+      const rim = mix(bottom, Math.max(bottom, Math.min(y, lake.y + 6)), smooth(basin, .97, 1.05));
+      const inlet = (1 - smooth(distance, riverBank(z), riverBank(z) + 10)) * (1 - smooth(z, 1615, riverEnd));
+      y = mix(mix(rim, y, smooth(basin, 1.08, 1.30)), Math.min(rim, y), inlet);
+    }
   }
   return mix(lodge.y, y, smooth(Math.hypot(x - lodge.x, z - lodge.z), 11, 23));
 }
 
 const buildingFiles = ['BH2XHWUNmF','dcPho4SUA3','he3p42mUTH','x3ZcGn3jr4','uAR7KqQgxC','HTx7PZt6Zm'];
 const plots = [];
+const pastures = [];
+const lighthouse = {x: coastX(-558) + 48, z: -558};
+const clearingBins = new Map();
+function reserveClearing(x, z, radius) {
+  for (let i = Math.floor((x-radius)/100); i <= Math.floor((x+radius)/100); i++) {
+    for (let j = Math.floor((z-radius)/100); j <= Math.floor((z+radius)/100); j++) {
+      const key = i * 100 + j;
+      if (!clearingBins.has(key)) clearingBins.set(key, []);
+      clearingBins.get(key).push({x, z, radius});
+    }
+  }
+}
+function isClearing(x, z) {
+  const sites = clearingBins.get(Math.floor(x/100) * 100 + Math.floor(z/100));
+  return sites?.some(site => (x-site.x)**2 + (z-site.z)**2 < site.radius**2);
+}
 let villageCount;
 function layOutVillage() {
   function plot(type, width, x, z, p, twist=0) {
@@ -235,6 +451,14 @@ function layOutVillage() {
     plot(type,width,x,z,p,angle);
   }
   villageCount=plots.length;
+  reserveClearing(lighthouse.x, lighthouse.z, 17);
+  // Road-facing farmsteads with room for an adjoining grazing meadow.
+  const farms = [
+    [pass,.08], [pass,.23], [east,.31], [ridgeRoad,.68], [forestRoad,.38],
+    [coastRoad,.14], [coastRoad,.82], [headland,.55], [northRoad,.33],
+    [southRoad,.14], [southRoad,.43], [southRoad,.77], [timberTrail,.57],
+    [eastRim,.44], [foothills,.39], [forestLink,.64], [alpineRoad,.91]
+  ];
   for(const [road,t,type] of [[ridgeRoad,.53,4],[east,.18,5],[east,.58,4],[west,.12,4],[west,.42,5],[forestRoad,.64,4],[west,.68,5]]) {
     let best, score=Infinity;
     for(let i=-16;i<=16;i+=2) for(const offset of [-35,29,-24,42]) {
@@ -247,6 +471,34 @@ function layOutVillage() {
     }
     if(best) plot(type,type===4?11:9,...best);
   }
+  for (const [road, fraction] of farms) {
+    let best;
+    for (let shift = -24; shift <= 24; shift += 6) {
+      const i = Math.round(fraction * (road.points.length - 1)) + shift;
+      const p = road.points[i];
+      const along = road.points[i+1].clone().sub(p).setY(0).normalize();
+      for (const sign of [-1, 1]) {
+        const side = V(along.z * sign, 0, -along.x * sign);
+        const center = p.clone().addScaledVector(side, 31);
+        const house = center.clone().addScaledVector(along, -35).addScaledVector(side, -6);
+        if (coastDistance(center.x, center.z) < 105 || nearestRoad(center.x, center.z, 26)
+          || nearestRoad(house.x, house.z, 19) || occupied(center.x, center.z, 32)
+          || occupied(house.x, house.z, 16) || Math.abs(center.x - riverX(center.z)) < 75) continue;
+        const corners = [-26,26].flatMap(a => [-15,15].map(b =>
+          center.clone().addScaledVector(along,a).addScaledVector(side,b)));
+        if (corners.some(q => nearestRoad(q.x,q.z,11) || Number.isFinite(waterHeight(q.x,q.z)))) continue;
+        const cost = Math.abs(shift)*.06 + Math.abs(heightAt(house.x,house.z)-p.y)
+          + Math.max(...corners.map(q=>Math.abs(heightAt(q.x,q.z)-p.y)));
+        if (!best || cost < best.cost) best = {cost, center, house, along, side, p: road.points[i-14]};
+      }
+    }
+    if (!best || best.cost > 28) continue;
+    const {house, center, p} = best;
+    plot([3,0,4,1][pastures.length % 4], 13, house.x, house.z, p);
+    reserveClearing(house.x, house.z, 16);
+    reserveClearing(center.x, center.z, 36);
+    pastures.push(best);
+  }
 }
 function occupied(x,z,margin=0){
   return plots.some(b=>Math.abs(x-b.x)<52 && Math.abs(z-b.z)<52 &&
@@ -255,8 +507,8 @@ function occupied(x,z,margin=0){
 }
 function terrace(x,z,y) {
   for(const b of plots){
-    if(Math.abs(x-b.x)>25 || Math.abs(z-b.z)>25)continue;
-    const r=b.width*.61;
+    if(Math.abs(x-b.x)>32 || Math.abs(z-b.z)>32)continue;
+    const r=b.width*.61 + (Math.abs(b.x)>1680 || Math.abs(b.z+60)>1680 ? 10 : 0);
     y=mix(b.y,y,smooth(Math.hypot(x-b.x,z-b.z),r,r+10));
   }
   return y;
@@ -425,11 +677,12 @@ const meadowMap = meadowTexture();
 function applyMeadowTexture(surface, blades) {
   surface.customProgramCacheKey = () => blades ? 'meadow-blades' : 'meadow-ground';
   surface.onBeforeCompile = shader => {
+    shader.uniforms.windTime = waterTime;
     shader.uniforms.meadowMap = { value: meadowMap };
     shader.vertexShader = 'varying vec3 meadowPoint;\n' + shader.vertexShader;
     shader.fragmentShader = 'uniform sampler2D meadowMap; varying vec3 meadowPoint;\n' + shader.fragmentShader;
     if (blades) {
-      shader.vertexShader = 'attribute vec3 slopeNormal;\n' + shader.vertexShader
+      shader.vertexShader = 'uniform float windTime; attribute vec3 slopeNormal;\n' + shader.vertexShader
         .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * slopeNormal;')
         .replace('#include <begin_vertex>', `
           vec3 transformed = position;
@@ -437,6 +690,8 @@ function applyMeadowTexture(surface, blades) {
           float visibility = 1. - smoothstep(52., 88., distance(root, cameraPosition));
           transformed.y *= visibility;
           transformed.y -= (1. - visibility) * .14;
+          float gust = sin(dot(root.xz, vec2(.37,.2)) + windTime * 1.8);
+          transformed.x += max(0., transformed.y) * (.075 * gust + .04 * sin(root.z + windTime * 3.));
         `);
       // The Fab leaf cutout supplies opacity. The meadow supplies its pigment and light.
       shader.fragmentShader = shader.fragmentShader
@@ -464,58 +719,108 @@ function applyMeadowTexture(surface, blades) {
   };
 }
 
-const terrainGrid = { x: -1680, z: -1740, step: 6, cols: 561, rows: 561, positions: null };
+// Keep the original lattice around narrow roads and bridges. The outer grid
+// has a lower density and shares vertices and normals across tile boundaries.
+const innerCells = 560, outerCells = 112, innerStep = 6, outerStep = 15;
+const gridSize = innerCells + 2 * outerCells + 1;
+const innerX = -1680, innerZ = -1740;
+const terrainGrid = { positions: null, colors: null, normals: null };
+function gridCoordinate(index, origin) {
+  const i = index - outerCells;
+  const inner = clamp(i, 0, innerCells);
+  return origin + inner * innerStep + (i - inner) * outerStep;
+}
+function gridInterval(coordinate, origin) {
+  const offset = coordinate - origin;
+  const inner = clamp(offset, 0, innerCells * innerStep);
+  return outerCells + Math.floor(inner / innerStep + (offset - inner) / outerStep);
+}
 
 function ground() {
-  const positions = [], colors = [], indices = [];
-  const { x: startX, z: startZ, step, cols, rows } = terrainGrid;
+  const positions = new Float32Array(gridSize ** 2 * 3);
+  const colors = new Float32Array(positions.length), normals = new Float32Array(positions.length);
   const green = new T.Color('#708947'), lime = new T.Color('#98aa5b');
   const pine = new T.Color('#465e44'), meadow = new T.Color('#8a9d57');
   const stone = new T.Color('#787d74'), bank = new T.Color('#93866b');
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const x = startX + i * step + (hash(i, j) - 0.5) * 2.8;
-      const z = startZ + j * step + (hash(j, i + 21) - 0.5) * 2.8;
+  const snow = new T.Color('#e6eef1'), shade = new T.Color('#a9c5d8');
+  const straw = new T.Color('#c0ae64'), heather = new T.Color('#907c69');
+  const bedrock = new T.Color('#676c6b'), sandstone = new T.Color('#aa9780');
+  const color = new T.Color(), rock = new T.Color(), frost = new T.Color();
+  for (let j = 0; j < gridSize; j++) {
+    for (let i = 0; i < gridSize; i++) {
+      const a = i - outerCells, b = j - outerCells;
+      const x = gridCoordinate(i, innerX) + (hash(a, b) - .5) * 2.8;
+      const z = gridCoordinate(j, innerZ) + (hash(b, a + 21) - .5) * 2.8;
       const y = heightAt(x, z);
-      positions.push(x, y, z);
-      const patches = noise(x / 44, z / 44);
-      const color = green.clone().lerp(lime, smooth(patches, 0.26, 0.8))
-        .lerp(meadow, meadowDensity(x, z) * 0.50)
-        .lerp(pine, forestDensity(x, z) * 0.77)
-        .lerp(stone, smooth(y + noise(x / 28, z / 28) * 40, 137, 232) * 0.86)
-        .lerp(bank, 1 - smooth(Math.abs(x - riverX(z)), riverWidth(z) * 0.77, riverWidth(z) * 1.35));
-      color.multiplyScalar(0.93 + hash(i, j + 57) * 0.15);
-      colors.push(color.r, color.g, color.b);
-      if (i < cols - 1 && j < rows - 1) {
-        const n = j * cols + i;
-        indices.push(n, n + cols, n + 1, n + 1, n + cols, n + cols + 1);
-      }
+      positions.set([x, y, z], (j * gridSize + i) * 3);
     }
   }
-  terrainGrid.positions = positions;
-  terrainGrid.colors = colors;
+  for (let j = 0; j < gridSize; j++) {
+    for (let i = 0; i < gridSize; i++) {
+      const p = (j * gridSize + i) * 3;
+      const x = positions[p], y = positions[p + 1], z = positions[p + 2];
+      const l = p - (i > 0 ? 3 : 0), r = p + (i < gridSize - 1 ? 3 : 0);
+      const a = p - (j > 0 ? gridSize * 3 : 0), b = p + (j < gridSize - 1 ? gridSize * 3 : 0);
+      const dx = (positions[r + 1] - positions[l + 1]) / (positions[r] - positions[l]);
+      const dz = (positions[b + 1] - positions[a + 1]) / (positions[b + 2] - positions[a + 2]);
+      const up = 1 / Math.hypot(dx, 1, dz);
+      normals[p] = -dx * up;
+      normals[p + 1] = up;
+      normals[p + 2] = -dz * up;
+      const patches = noise(x / 44, z / 44);
+      const seam = noise((x + y) / 41, (z - y) / 58);
+      const fracture = noise(x / 15, z / 19);
+      const coastal = 1 - smooth(coastDistance(x, z), 30, 65);
+      const exposed = Math.max(smooth(1 - up + .09 * fracture, .15, .36), coastal, smooth(y, 325, 620) * .78);
+      const layer = .5 + .5 * Math.sin(y * .27 + z * .024 + seam * 5);
+      rock.copy(bedrock).lerp(sandstone, mix(seam, layer, coastal) * .77).multiplyScalar(.78 + fracture * .37);
+      const snowline = 566 + 103 * noise(x / 123 + 8, z / 121) + 60 * (1 - up);
+      const snowCover = smooth(y, snowline - 34, snowline + 85) * smooth(up, .44, .74);
+      frost.copy(shade).lerp(snow, .55 + .45 * patches);
+      color.copy(green).lerp(lime, smooth(patches, 0.26, 0.8))
+        .lerp(meadow, meadowDensity(x, z) * 0.50)
+        .lerp(pine, isClearing(x,z) ? 0 : forestDensity(x, z) * .77)
+        .lerp(straw, smooth(noise(x/180, z/165),.38,.8) * (isClearing(x,z) ? .65 : .26))
+        .lerp(heather, smooth(coastDistance(x,z), 30, 75) * (1-smooth(coastDistance(x,z),110,295)) * patches * .68)
+        .lerp(stone, smooth(y + noise(x / 28, z / 28) * 40, 137, 232) * 0.86)
+        .lerp(bank, hasRiver(z) ? 1 - smooth(Math.abs(x - riverX(z)), riverWidth(z) * .77, riverWidth(z) * 1.35) : 0)
+        .lerp(rock, exposed).lerp(frost, snowCover)
+        .multiplyScalar(.95 + hash(i, j + 57) * .10);
+      color.toArray(colors, p);
+    }
+  }
+  Object.assign(terrainGrid, { positions, colors, normals });
   const surface = material('#ffffff', { vertexColors: true });
   applyMeadowTexture(surface, false);
-  const terrain = mesh(positions, indices, surface, colors);
-  terrainGrid.normals = terrain.geometry.attributes.normal.array;
-  const paint = terrain.geometry.attributes.color;
-  const tint = new T.Color(), bedrock = new T.Color();
-  for (let i = 0; i < paint.count; i++) {
-    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
-    const seam = noise((x + y) / 41, (z - y) / 58);
-    const fracture = noise(x / 15, z / 19);
-    const exposure = smooth(1 - terrainGrid.normals[i * 3 + 1] + .09 * fracture, .15, .36);
-    bedrock.set('#676c6b').lerp(new T.Color('#a59880'), seam * .72).multiplyScalar(.76 + fracture * .42);
-    tint.fromBufferAttribute(paint, i).lerp(bedrock, exposure);
-    paint.setXYZ(i, tint.r, tint.g, tint.b);
-    tint.toArray(colors, i * 3);
+  const tileCells = 56, tileSize = tileCells + 1;
+  const indices = [];
+  for (let j = 0; j < tileCells; j++) {
+    for (let i = 0; i < tileCells; i++) {
+      const p = j * tileSize + i;
+      indices.push(p, p + tileSize, p + 1, p + 1, p + tileSize, p + tileSize + 1);
+    }
   }
-  return terrain;
+  const index = new T.Uint16BufferAttribute(indices, 1);
+  for (let j = 0; j < gridSize - 1; j += tileCells) {
+    for (let i = 0; i < gridSize - 1; i += tileCells) {
+      const geometry = new T.BufferGeometry();
+      geometry.setIndex(index);
+      for (const [name, data] of [['position', positions], ['color', colors], ['normal', normals]]) {
+        const tile = new Float32Array(tileSize ** 2 * 3);
+        for (let row = 0; row < tileSize; row++) {
+          const start = ((j + row) * gridSize + i) * 3;
+          tile.set(data.subarray(start, start + tileSize * 3), row * tileSize * 3);
+        }
+        geometry.setAttribute(name, new T.BufferAttribute(tile, 3));
+      }
+      scene.add(new T.Mesh(geometry, surface));
+    }
+  }
 }
 
 function groundHeight(x, z, sample) {
-  const { x: startX, z: startZ, step, cols, rows, positions } = terrainGrid;
-  const i = Math.floor((x - startX) / step), j = Math.floor((z - startZ) / step);
+  const { positions, colors, normals } = terrainGrid;
+  const i = gridInterval(x, innerX), j = gridInterval(z, innerZ);
   function triangleHeight(a, b, c) {
     const dx = x - positions[a], dz = z - positions[a + 2];
     const bx = positions[b] - positions[a], bz = positions[b + 2] - positions[a + 2];
@@ -525,7 +830,6 @@ function groundHeight(x, z, sample) {
     if (u < 0 || v < 0 || u + v > 1) return null;
     if (sample) {
       sample[6] = Math.hypot((positions[b+1]-positions[a+1])*cz - (positions[c+1]-positions[a+1])*bz, bx*(positions[c+1]-positions[a+1])-cx*(positions[b+1]-positions[a+1])) / Math.abs(determinant);
-      const { colors, normals } = terrainGrid;
       for (let axis = 0; axis < 3; axis++) {
         sample[axis] = colors[a + axis] * (1 - u - v) + colors[b + axis] * u + colors[c + axis] * v;
         sample[axis + 3] = normals[a + axis] * (1 - u - v) + normals[b + axis] * u + normals[c + axis] * v;
@@ -533,9 +837,9 @@ function groundHeight(x, z, sample) {
     }
     return positions[a + 1] + u * (positions[b + 1] - positions[a + 1]) + v * (positions[c + 1] - positions[a + 1]);
   }
-  for (let row = Math.max(0, j - 1); row <= Math.min(rows - 2, j + 1); row++) {
-    for (let col = Math.max(0, i - 1); col <= Math.min(cols - 2, i + 1); col++) {
-      const a = (row * cols + col) * 3, b = a + cols * 3;
+  for (let row = Math.max(0, j - 1); row <= Math.min(gridSize - 2, j + 1); row++) {
+    for (let col = Math.max(0, i - 1); col <= Math.min(gridSize - 2, i + 1); col++) {
+      const a = (row * gridSize + col) * 3, b = a + gridSize * 3;
       const y = triangleHeight(a, b, a + 3) ?? triangleHeight(a + 3, b, b + 3);
       if (y !== null) return y;
     }
@@ -602,47 +906,26 @@ function pavement(x,z,fallback){
 
 function makeTracks() {
   const grit=material('#ffffff',{vertexColors:true});
-  const texture=textureLoader.load(assetUrl('gravel.jpg'));
+  const texture=textureLoader.load(assetUrl('offroad-dirt.jpg'));
   texture.colorSpace=T.SRGBColorSpace;
   texture.wrapS=texture.wrapT=T.RepeatWrapping;
   texture.anisotropy=8;
   grit.map=texture;
-  // Use luminance for crushed stone, with separate large and small grain sizes.
-  // A seamless coarse aggregate layer keeps stones legible beyond the first few metres.
-  const pixels=new Uint8Array(512*512);
-  for(let y=0;y<512;y++)for(let x=0;x<512;x++){
-    let g=128+(hash(x,y)-.5)*106;
-    for(const size of [4,8,16,32]){
-      const cellX=Math.floor(x/size),cellY=Math.floor(y/size);
-      const u=x/size-cellX,v=y/size-cellY;
-      const r=hash(cellX,cellY+size);
-      const dist=Math.hypot(u-.3-.4*r,v-.3-.4*hash(cellY,cellX));
-      if(dist<.13+.19*r)g+=(hash(cellX+65,cellY)-.55)*180+(v-.5)*95;
-    }
-    pixels[x+y*512]=clamp(g,0,255);
-  }
-  const aggregate=new T.DataTexture(pixels,512,512,T.RedFormat);
-  aggregate.wrapS=aggregate.wrapT=T.RepeatWrapping;
-  aggregate.generateMipmaps=true;
-  aggregate.minFilter=T.LinearMipmapLinearFilter;aggregate.magFilter=T.LinearFilter;
-  aggregate.anisotropy=8;aggregate.needsUpdate=true;
+  // Use the photograph as soft brush grain over the painted road cross section.
   grit.onBeforeCompile=shader=>{
-    shader.uniforms.aggregate={value:aggregate};
-    shader.fragmentShader='uniform sampler2D aggregate;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-      vec3 chips=texture2D(map,vMapUv).rgb;
-      float grain=dot(chips,vec3(.30,.58,.12));
-      float fine=texture2D(map,vMapUv*3.1).g;
-      float roughStone=texture2D(aggregate,vMapUv*.54).r;
-      float fleck=texture2D(aggregate,vMapUv*1.1).r;
-      diffuseColor.rgb*=clamp(.42+grain*2.1+fine*.75,.45,1.5)
-        *clamp(1.0+1.85*(roughStone-.5)+1.2*(fleck-.5),.22,1.75);
+      vec3 soil = texture2D(map, vMapUv * vec2(.62,.27)).rgb;
+      float grain = dot(soil, vec3(.30,.58,.12));
+      float strokes = smoothstep(.08,.38,grain);
+      diffuseColor.rgb *= mix(.88,1.12,strokes);
     `);
   };
   const stones=[], hues=[],tufts=[],blades=[];
   function track(road,points=road.points,lengths=road.lengths){
     const village=lanes.includes(road), pos=[],indices=[],uv=[],colors=[];
-    const profile=[-1.42,-1.16,-1,-.77,-.56,-.44,-.37,-.31,-.23,-.16,0,.16,.23,.31,.37,.44,.56,.77,1,1.16,1.42];
+    const outer=outerDirt.includes(road);
+    const profile=outer ? [-1.42,-1,-.72,-.5,-.35,-.18,0,.18,.35,.5,.72,1,1.42]
+      : [-1.42,-1.16,-1,-.77,-.56,-.44,-.37,-.31,-.23,-.16,0,.16,.23,.31,.37,.44,.56,.77,1,1.16,1.42];
     const n=profile.length;
     points.forEach((p,i)=>{
       const d=lengths[i],dir=points[Math.min(i+1,points.length-1)].clone().sub(points[Math.max(0,i-1)]);
@@ -666,19 +949,18 @@ function makeTracks() {
         const rim=smooth(u,.82,1.42);
         const height=p.y+(village?-.035:.025)+wear*((hash(i,j)-.5)*.042-.084*rut+.04*(1-smooth(u,0,.26)));
         q.y=bridge?p.y+.02:mix(height,groundHeight(q.x,q.z)-.055,rim);
-        const tint=new T.Color(town?'#b8ab94':'#9e9989');
-        tint.lerp(new T.Color('#63452f'),town?.12:wet*wet*.86);
-        if(!town&&!bridge)tint.lerp(new T.Color('#71604b'),noise(q.x/1.6,q.z/1.6)**3*.85);
-        tint.lerp(new T.Color('#695947'),rut*wear*(.55+wet*.39));
-        tint.lerp(new T.Color('#889348'),moss*(1-smooth(u,.03,.29)));
-        tint.lerp(new T.Color('#858651'),bridge?0:smooth(u,.52+bank*.4,1.21));
-        tint.multiplyScalar(.78+hash(i+57,j)*.4);
+        const tint=new T.Color(town?'#b8ab94':'#b78963');
+        tint.lerp(new T.Color('#885e48'),town?.10:wet*wet*.64);
+        tint.lerp(new T.Color('#d3aa7e'),rut * (.52 + .18 * wet));
+        tint.lerp(new T.Color('#909351'),moss*.62*(1-smooth(u,.06,.26)));
+        tint.lerp(new T.Color('#888452'),bridge?0:smooth(u,.58+bank*.24,1.28));
+        tint.multiplyScalar(.94+hash(i+57,j)*.12);
         pos.push(q.x,q.y,q.z); colors.push(tint.r,tint.g,tint.b);
         uv.push(offset/3.5,d/3.5);
         const a=i*n+j;
         if(i+1<points.length && j+1<n) indices.push(a,a+n,a+1,a+1,a+n,a+n+1);
       }
-      if(bridge||town) return;
+      if(bridge||town||(outer&&i%4!==0)) return;
       if(moss>.22){
         for(let g=0;g<9;g++){
           const base=p.clone().addScaledVector(side,drift+(hash(i,g)-.5)*.55).addScaledVector(dir.clone().normalize(),(hash(g,i)-.5)*2.3);
@@ -710,17 +992,47 @@ function makeTracks() {
     const part=routePart(gravel,test);
     track(gravel,part.points,part.lengths);
   }
-  for(const road of [west,forestRoad,...lanes])track(road);
+  for(const road of [west,forestRoad,...outerDirt,...lanes])track(road);
   mesh(tufts,blades,material("#869448",{side:T.DoubleSide}));
   const scatter=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),material('#ffffff',{flatShading:true}),stones.length);
   stones.forEach((m,i)=>{scatter.setMatrixAt(i,m);scatter.setColorAt(i,hues[i]);});
   scene.add(scatter);
 }
 
+function roadBanks(road, surface) {
+  const positions = [], indices = [], colors = [];
+  const edge = new T.Color('#a69a80'), grass = new T.Color('#879453'), stone = new T.Color('#817e73');
+  const sample = new Float32Array(7);
+  for (const sign of [-1, 1]) {
+    road.points.forEach((p, i, points) => {
+      const direction = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(0, i - 1)]);
+      const side = V(direction.z, 0, -direction.x).normalize().multiplyScalar(sign);
+      const base = positions.length / 3;
+      const half = road.width / 2;
+      const spread = 3.8 + noise(p.x / 34, p.z / 34) * 3.5;
+      for (const [offset, t] of [[.65, 0], [1.32, .14], [spread * .72, .76], [spread, 1]]) {
+        const x = p.x + side.x * (half + offset), z = p.z + side.z * (half + offset);
+        const groundY = groundHeight(x, z, sample);
+        const y = mix(p.y - .089, groundY - .045, t);
+        const tint = edge.clone().lerp(p.y > 320 ? stone : grass, t).lerp(new T.Color().fromArray(sample), t * t);
+        positions.push(x, y, z);
+        colors.push(tint.r, tint.g, tint.b);
+      }
+      if (i === 0 || onNorthViaduct(road, p) || onNorthViaduct(road, points[i - 1])) return;
+      for (let n = base; n < base + 3; n++) {
+        if (sign > 0) indices.push(n - 4, n, n - 3, n - 3, n, n + 1);
+        else indices.push(n - 4, n - 3, n, n - 3, n + 1, n);
+      }
+    });
+  }
+  mesh(positions, indices, surface, colors);
+}
+
 function makeRoutes() {
   const line = material('#e4e6d3');
   const shoulder = material('#a6a18b');
   const asphalt = material('#52595b');
+  const bankMaterial = material('#ffffff', { vertexColors: true });
   makeTracks();
   ribbon(pass.points, pass.lengths, shoulder, 11.4, 0, -0.07);
   indexSurface(ribbon(pass.points, pass.lengths, asphalt, pass.width));
@@ -732,11 +1044,17 @@ function makeRoutes() {
   const timber = material('#7b573d');
   const timberDark = material('#57453a');
   const stone = material('#898077');
-  for (const road of [east,ridgeRoad]) {
+  for (const road of asphaltRoads) {
     const { points, lengths, width } = road;
+    if (outerAsphalt.includes(road)) roadBanks(road, bankMaterial);
     ribbon(points, lengths, shoulder, width + 1.65, 0, -.085);
     indexSurface(ribbon(points, lengths, asphalt, width, 0, .006));
     for (const side of [-1, 1]) ribbon(points, lengths, line, .14, side * (width / 2 - .4), .05);
+  }
+  const viaduct = northRoad.points.filter(p => onNorthViaduct(northRoad, p));
+  for (let i = 3; i < viaduct.length - 2; i += 9) {
+    const p = viaduct[i], base = groundHeight(p.x, p.z) - .8;
+    if (p.y > base) box(V(p.x, (p.y + base) / 2, p.z), [3.3, p.y - base, 5.2], stone);
   }
   const crossing = routePart(west, p => Math.abs(p.x - riverX(847)) < 32);
   const deckCenter = riverX(847);
@@ -869,7 +1187,7 @@ function addRockFormations() {
     const x = outer ? mix(-1460, 1490, random()) : mix(-490, 530, random());
     const z = outer ? mix(-930, 1360, random()) : mix(-550, 265, random());
     const y = groundHeight(x, z, sample);
-    if (occupied(x,z,15) || sample[6] < .54 || y < 25 || nearestRoad(x, z, 15)) continue;
+    if (occupied(x,z,15) || isClearing(x,z) || sample[6] < .54 || y < 25 || nearestRoad(x, z, 15)) continue;
     const patch = noise((x + y * .6) / 86, z / 102) * .68 + noise(x / 29, z / 34) * .32;
     if (patch < .56) continue;
     const r = 1.6 + random() ** 2 * 10;
@@ -917,32 +1235,26 @@ function addRockFormations() {
 }
 
 function makeRiver() {
-  const points = [], lengths = [];
-  for (let z = -1440; z <= 1614; z += 1) {
-    points.push(V(riverX(z), riverY(z), z));
-    lengths.push(z + 1440);
-  }
   const water = new T.ShaderMaterial({
-    uniforms: { time: waterTime, haze: { value: haze } },
+    uniforms: { time: waterTime, haze: { value: haze }, fogDensity: { value: fogDensity } },
     vertexShader: `
       varying vec2 channel;
       varying vec3 world;
       void main() {
-        channel = vec2(uv.x, uv.y - 1440.);
+        channel = uv;
         world = (modelMatrix * vec4(position, 1.)).xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
       }`,
     fragmentShader: `
       varying vec2 channel;
       uniform float time;
+      uniform float fogDensity;
       uniform vec3 haze;
       varying vec3 world;
       void main() {
-        float z = channel.y;
-        float width = 1.35 * (13.7 + 2.1 * sin(z * .024));
-        float across = channel.x / width;
-        float edge = abs(across - .5) * 2.;
-        float flow = z - time * 2.25;
+        float z = world.z;
+        float edge = abs(channel.x - .5) * 2.;
+        float flow = channel.y - time * 2.25;
         float waves = sin(flow * 1.8 + sin(world.x * .81 + z * .5) * 2.6);
         float ripples = sin(flow * 4.7 + 3. * sin(world.x * 2. + z * .6));
         vec3 color = mix(vec3(.015,.133,.154), vec3(.145,.316,.257), smoothstep(.16,1.,edge + waves * .11));
@@ -951,20 +1263,123 @@ function makeRiver() {
         color = mix(color, vec3(.72,.88,.86), falls * (.38 + .62 * froth));
         color += .18 * smoothstep(.82,1.,.51 * ripples + .49 * waves);
         color *= .55 + .45 * smoothstep(3.,6.,abs(world.z - 137. - world.x * .08));
-        float df = distance(world, cameraPosition) * .00087;
+        float df = distance(world, cameraPosition) * fogDensity;
         gl_FragColor = vec4(mix(color, haze, 1. - exp(-df * df)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   });
-  ribbon(points, lengths, water, z => riverWidth(z) * 1.35);
+  function waterStrip(start, end, step, sample) {
+    const positions = [], indices = [], uv = [];
+    const count = Math.ceil(Math.abs(end - start) / step);
+    for (let i = 0; i <= count; i++) {
+      const coordinate = mix(start, end, i / count);
+      for (const sign of [-1, 0, 1]) {
+        positions.push(...sample(coordinate, sign));
+        uv.push((sign + 1) / 2, Math.abs(coordinate - start));
+      }
+      const p = i * 3;
+      if (i < count) indices.push(p, p + 3, p + 1, p + 1, p + 3, p + 4,
+        p + 1, p + 4, p + 2, p + 2, p + 4, p + 5);
+    }
+    mesh(positions, indices, water, undefined, uv);
+  }
+  // Extend the top beneath each bank, so the terrain defines the visible shoreline.
+  waterStrip(riverStart, riverEnd, 2, (z, sign) => {
+    const width = (riverBank(z) + 18) * smooth(z, riverStart - 1, riverStart + 19);
+    const x = riverX(z) + sign * width;
+    const join = x < forkX ? 1 - smooth(Math.abs(z - branchZ(x)), outletBank - 4, outletBank + 6) : 0;
+    return [x, mix(riverY(z), outletLevel(x, z) - .025, join), z];
+  });
+  waterStrip(forkX, mouthX, 2, (x, sign) => {
+    const z = branchZ(x) + sign * (outletBank + 16);
+    return [x, outletLevel(x, z), z];
+  });
+}
+
+function makeLake() {
+  const water = new T.MeshStandardMaterial({ color: '#397e92', roughness: .34, polygonOffset: true,
+    polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  water.onBeforeCompile = shader => {
+    shader.uniforms.waterTime = waterTime;
+    shader.vertexShader = 'varying vec3 waterPosition;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nwaterPosition = (modelMatrix * vec4(position,1.)).xyz;');
+    shader.fragmentShader = `varying vec3 waterPosition;
+      uniform float waterTime;
+      float lakeHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float lakeNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3. - 2. * f);
+        return mix(mix(lakeHash(i), lakeHash(i + vec2(1.,0.)), f.x),
+          mix(lakeHash(i + vec2(0.,1.)), lakeHash(i + 1.), f.x), f.y);
+      }
+    ` + shader.fragmentShader.replace(
+      '#include <color_fragment>', `#include <color_fragment>
+      vec2 p = waterPosition.xz;
+      float wind = lakeNoise(p * .032 + vec2(waterTime * .037, -waterTime * .024));
+      vec2 drift = vec2(wind, lakeNoise(p * .041 + 18.)) - .5;
+      vec2 rotated = vec2(dot(p, vec2(.89,.45)), dot(p, vec2(-.45,.89)));
+      float ripples = lakeNoise(rotated * vec2(.096,.31) + drift * 2. + vec2(-waterTime * .15, waterTime * .27));
+      float detail = lakeNoise(p * .62 + drift * 3. + vec2(waterTime * .08, -waterTime * .19));
+      float visibility = 1. - smoothstep(.5, 2.8, length(fwidth(p)));
+      diffuseColor.rgb *= .86 + .21 * wind + .10 * (ripples - .5) * visibility;
+      diffuseColor.rgb += .033 * visibility * smoothstep(.68,.92, ripples * .76 + detail * .24);`);
+  };
+  const positions = [lake.x, lake.y, lake.z], indices = [];
+  const rim = 1.16, segments = 144;
+  for (let i = 0; i < segments; i++) {
+    const angle = 2 * Math.PI * i / segments;
+    const z = lake.z + Math.sin(angle) * lake.length * rim;
+    const x = lake.x + Math.cos(angle) * lake.width * rim - 27 * Math.sin((z - lake.z) / 85);
+    positions.push(x, lake.y, z);
+    indices.push(0, 1 + (i + 1) % segments, i + 1);
+  }
+  mesh(positions, indices, water);
+}
+
+function makeSea() {
+  const water = new T.ShaderMaterial({
+    uniforms: { time: waterTime, haze: { value: haze }, fogDensity: { value: fogDensity } },
+    vertexShader: `
+      varying vec3 world;
+      void main() {
+        world = (modelMatrix * vec4(position, 1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.);
+      }`,
+    fragmentShader: `
+      varying vec3 world;
+      uniform float time, fogDensity;
+      uniform vec3 haze;
+      void main() {
+        float coast = -3177. + 37. * sin(world.z * .0032) + 22. * sin(world.z * .0093);
+        float offshore = coast - world.x;
+        float swell = sin(world.x * .27 + world.z * .056 + sin(world.z * .034) - time * 1.95);
+        float ripples = sin(world.z * .29 + world.x * .15 - time * 1.1);
+        vec3 color = mix(vec3(.032,.19,.28), vec3(.12,.43,.43), 1. - smoothstep(-8.,152.,offshore));
+        color += .023 * swell + .012 * ripples;
+        float breakers = 1. - smoothstep(18.,52.,offshore);
+        float foam = smoothstep(.7,.98,swell * .73 + ripples * .27 + .23 * breakers);
+        color = mix(color, vec3(.64,.83,.80), foam * breakers * .73);
+        float df = distance(world, cameraPosition) * fogDensity;
+        gl_FragColor = vec4(mix(color, haze, 1. - exp(-df * df)), 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const sea = new T.Mesh(new T.PlaneGeometry(9000, 17000), water);
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.set(-7420, seaLevel, 0);
+  scene.add(sea);
 }
 
 function makeSky() {
-  const sky = new T.Mesh(new T.SphereGeometry(3400, 40, 24), new T.ShaderMaterial({
+  const sky = new T.Mesh(new T.SphereGeometry(8300, 40, 24), new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: { haze: { value: haze } },
+    uniforms: { haze: { value: haze }, time: waterTime },
     vertexShader: `
       varying vec3 skyDirection;
       void main() {
@@ -974,6 +1389,7 @@ function makeSky() {
     fragmentShader: `
       varying vec3 skyDirection;
       uniform vec3 haze;
+      uniform float time;
       float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float grain(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -987,10 +1403,11 @@ function makeSky() {
         vec3 sun = normalize(vec3(-.72,.38,-.58));
         float glow = pow(max(0., dot(sun,d)), 9.);
         blue += glow * vec3(.24,.14,.075);
-        vec2 p = d.xz / max(.08, d.y + .09) * 4.8;
+        vec2 p = d.xz / max(.08, d.y + .09) * 4.8 + vec2(.014,.004) * time;
         float cloud = .57 * grain(p) + .28 * grain(p * 2.03) + .15 * grain(p * 4.15);
         float cover = smoothstep(.57,.74,cloud) * smoothstep(.045,.15,d.y);
-        gl_FragColor = vec4(mix(blue, vec3(.81,.87,.92), cover * .75), 1.);
+        vec3 cloudLight = mix(vec3(.58,.68,.78), vec3(1.,.96,.89), smoothstep(.5,.8,cloud));
+        gl_FragColor = vec4(mix(blue, cloudLight, cover * .84), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -1027,23 +1444,20 @@ async function loadAsset(name) {
 }
 
 async function addMountains() {
-  const peaks = [
-    { file: 'alpine-peak.glb', size: 1430, x: -473, y: 7, z: -1119, angle: -0.75, rise: 1.35 },
-    { file: 'alpine-peak.glb', size: 1500, x: 470, y: 8, z: -1390, angle: 1.92, rise: 1.3 },
-    { file: 'alpine-peak.glb', size: 1190, x: -1077, y: 5, z: -1410, angle: 2.45, rise: 1.3 },
-    { file: 'forest-ridge.glb', size: 1150, x: -1140, y: 2, z: -790, angle: -0.58, rise: 1.36 },
-    { file: 'forest-ridge.glb', size: 1310, x: 1300, y: 0, z: -1000, angle: 0.96, rise: 1.36 },
-    { file: 'alpine-peak.glb', size: 1550, x: -936, y: -8, z: 1690, angle: .48, rise: 1.45 },
-    { file: 'alpine-peak.glb', size: 1590, x: 870, y: -5, z: 1840, angle: 2.47, rise: 1.3 },
-    { file: 'forest-ridge.glb', size: 1250, x: -51, y: 10, z: -1560, angle: 0.02, rise: 1.5 }
-  ];
-  await Promise.all(peaks.map(async placement => {
-    const model = fitModel(await loadAsset(placement.file), placement.size, 'x');
-    model.position.set(placement.x, placement.y, placement.z);
-    model.scale.y = placement.rise;
-    model.rotation.y = placement.angle;
-    scene.add(model);
-  }));
+  const models = await Promise.all(['alpine-peak.glb', 'forest-ridge.glb'].map(loadAsset));
+  // Place the complete rotated bounding box beyond the terrain, leaving the sea open.
+  for (const [axis, sign, limit] of [['z', -1, -3480], ['z', 1, 3240], ['x', 1, 3360]]) {
+    for (let i = -2; i <= 2; i++) {
+      const peak = fitModel(models[Math.abs(i) % 2].clone(), 1860, 'x');
+      peak.rotation.y = (axis === 'x' ? Math.PI / 2 : 0) + .32 * Math.sin(i * 5 + sign);
+      peak.scale.y = 1.32 + .3 * Math.cos(i * 7 + sign);
+      const box = new T.Box3().setFromObject(peak);
+      peak.position[axis] = limit - (sign > 0 ? box.min[axis] : box.max[axis]);
+      peak.position[axis === 'x' ? 'z' : 'x'] = i * 1390;
+      peak.position.y = -35;
+      scene.add(peak);
+    }
+  }
 }
 
 function instances(prototype, transforms, foliage = false) {
@@ -1163,7 +1577,8 @@ function grassTile(left, top) {
       const x = (a + hash(a, b) * .95) * grassTileSize / count;
       const z = (b + hash(b, a + 37) * .95) * grassTileSize / count;
       const y = groundHeight(x, z, sample);
-      if (occupied(x,z) || Math.hypot(x - lodge.x, z - lodge.z) < 8 || sample[4] < .67 || y < riverY(z) + .25 || y > 172) continue;
+      const waterline = lakeDistance(x,z)<1.25 ? lake.y : Math.max(seaLevel,waterHeight(x,z));
+      if (occupied(x,z) || Math.hypot(x - lodge.x, z - lodge.z) < 8 || sample[4] < .67 || y < waterline + .25 || y > 275) continue;
       const road = nearestRoad(x, z, 7);
       if (road && road.distance < road.width * (road.dirt ? .43 : .5) + (road.dirt ? 0 : 1.2)) continue;
       const width = .84 + hash(a + 11, b) * .42;
@@ -1192,7 +1607,7 @@ function updateGrass() {
   for (let i = cx - 6; i <= cx + 6; i++) {
     for (let j = cz - 6; j <= cz + 6; j++) {
       const x = (i + .5) * grassTileSize, z = (j + .5) * grassTileSize;
-      if (Math.abs(x) > 1660 || z > 1600 || z < -1720) continue;
+      if (!inBounds(x, z)) continue;
       if (camera.position.distanceTo(V(x, groundHeight(x, z), z)) > 103) continue;
       const id = i + ',' + j;
       active.add(id);
@@ -1210,6 +1625,70 @@ function updateGrass() {
   viewport.dataset.grass = String(total);
 }
 
+const woodland = new Map(), forestModels = new Map();
+const forestTileSize = 240;
+function addWoodlandPlant(name, matrix) {
+  const x = Math.floor(matrix.elements[12] / forestTileSize), z = Math.floor(matrix.elements[14] / forestTileSize);
+  const key = x * 100 + z;
+  if (!woodland.has(key)) {
+    woodland.set(key, { x: (x + .5) * forestTileSize, z: (z + .5) * forestTileSize,
+      plants: new Map(), near: null, far: null });
+  }
+  const plants = woodland.get(key).plants;
+  if (!plants.has(name)) plants.set(name, []);
+  plants.get(name).push(matrix);
+}
+
+function prepareWoodland() {
+  // Distant crowns share one low-poly mesh per tile. Near trees use the valley models.
+  const crown = new T.ConeGeometry(3.1, 11.6, 6, 1, true).translate(0, 6.8, 0);
+  const needles = material('#ffffff', { flatShading: true });
+  for (const tile of woodland.values()) {
+    const trees = [...tile.plants].filter(([name]) => name.startsWith('fab-pine') || name === 'fab-maple');
+    const count = trees.reduce((sum, [, group]) => sum + group.length, 0);
+    if (!count) continue;
+    const far = new T.InstancedMesh(crown, needles, count);
+    let i = 0;
+    for (const [name, group] of trees) {
+      const tint = new T.Color(name === 'fab-maple' ? '#708349' : '#365c45');
+      for (const matrix of group) {
+        far.setMatrixAt(i, matrix);
+        far.setColorAt(i, tint.clone().multiplyScalar(.73 + .54 * hash(i, 12)));
+        i++;
+      }
+    }
+    tile.far = far;
+    scene.add(far);
+  }
+}
+
+function updateWoodland() {
+  for (const tile of woodland.values()) {
+    const distance = Math.hypot(tile.x - camera.position.x, tile.z - camera.position.z);
+    const close = distance < (tile.near ? 421 : 365);
+    if (tile.far) {
+      tile.far.visible = !close && distance < 4100;
+      tile.far.castShadow = false;
+    }
+    if (close && !tile.near) {
+      tile.near = new T.Group();
+      for (const [name, group] of tile.plants) {
+        for (const {geometry, surface} of forestModels.get(name) ?? []) {
+          const batch = new T.InstancedMesh(geometry, surface, group.length);
+          group.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
+          batch.castShadow = batch.receiveShadow = true;
+          tile.near.add(batch);
+        }
+      }
+      scene.add(tile.near);
+    } else if (!close && tile.near) {
+      scene.remove(tile.near);
+      for (const batch of tile.near.children) batch.dispose();
+      tile.near = null;
+    }
+  }
+}
+
 function plantPositions() {
   const trees = [[], [], []], rocks = [[], []], ferns = [], deciduous = [], bushes = [];
   const slopeSample = new Float32Array(7);
@@ -1218,7 +1697,7 @@ function plantPositions() {
       if ((col < -590 || col > 615 || row > 510 || row < -812) && hash(Math.floor(col), Math.floor(row)) > .24) continue;
       const x = col + random() * 4.6, z = row + random() * 4.6;
       const density = forestDensity(x, z);
-      if (occupied(x,z,3) || density < .055 || random() > density * .96) continue;
+      if (isClearing(x,z) || occupied(x,z,3) || density < .055 || random() > density * .96) continue;
       if (Math.abs(x - riverX(z)) < 18 || nearestRoad(x, z, 8.7)) continue;
       if (z > 125 && z < 205 && x > -45 && x < 82) continue;
       if (x > -111 && x < -34 && Math.abs(z - (92 + (x + 100) * .74)) < 14) continue;
@@ -1232,13 +1711,45 @@ function plantPositions() {
       group.push(transform(x, height - .17, z, scale, random() * Math.PI * 2, mix(.88, 1.32, random())));
     }
   }
+  for (let row = bounds.minZ; row < bounds.maxZ; row += 7) {
+    for (let col = bounds.minX; col < bounds.maxX; col += 7) {
+      const x = col + hash(col, row) * 6.4, z = row + hash(row, col) * 6.4;
+      if (Math.abs(x) < 1365 && z < 1250 && z > -892) continue;
+      if (!inBounds(x, z) || coastDistance(x,z) < 45 || isClearing(x,z)) continue;
+      const density = forestDensity(x, z);
+      const chance = hash(col + 15, row);
+      if (chance > density * .92 + .065 || nearestRoad(x, z, 9.2)) continue;
+      const y = groundHeight(x, z, slopeSample);
+      const slope = slopeSample[6], variation = hash(row + 5, col);
+      const angle = hash(row, col + 11) * Math.PI * 2;
+      if (y < Math.max(1, waterHeight(x, z) + .4) || y > 590 || slope > .91) continue;
+      if (chance > density * .92 * (1 - smooth(y, 345, 525)) || slope > .53) {
+        if (slope > .4 || y > 395) {
+          if (variation < .15) addWoodlandPlant('fab-rock-1', transform(x, y - .55, z, .45 + variation * 5, angle));
+        } else if (variation < .32) {
+          addWoodlandPlant('fab-bush', transform(x, y - .12, z, .6 + variation * 3, angle, 1.35));
+        }
+        continue;
+      }
+      const broadleaf = y < 175 && variation < .26 && noise(x / 54, z / 48) > .43;
+      const name = broadleaf ? 'fab-maple' : 'fab-pine-' + (1 + Math.floor(variation * 3) % 3);
+      const scale = (.56 + hash(col, row - 5) * .97) * (1 - .34 * smooth(y, 325, 500));
+      const matrix = transform(x, y - .17, z, scale, angle, .91 + .37 * hash(col + 3, row));
+      treeMatrices.push(matrix);
+      addWoodlandPlant(name, matrix);
+      if (hash(col, row + 7) < .13) {
+        const fx = x + 2.1, fz = z + 1.65;
+        addWoodlandPlant('fab-fern', transform(fx, groundHeight(fx, fz), fz, .9 + variation, angle));
+      }
+    }
+  }
   // Shrubs follow the stream banks and forest margins, including small gaps between trees.
   for (let i = 0; i < 5100; i++) {
     const z = i < 500 ? mix(410, 1100, random()) : mix(-470, 370, random());
     const x = i < 1000 ? riverX(z) + (i % 2 ? 1 : -1) * mix(14, 33, random()) : mix(-410, 410, random());
     const density = forestDensity(x, z);
     if (i >= 1000 && (density < .09 || density > .79)) continue;
-    if (occupied(x,z,1) || nearestRoad(x, z, 7) || Math.hypot(x - lodge.x, z - lodge.z) < 15) continue;
+    if (isClearing(x,z) || occupied(x,z,1) || nearestRoad(x, z, 7) || Math.hypot(x - lodge.x, z - lodge.z) < 15) continue;
     const y = groundHeight(x, z, slopeSample);
     if (slopeSample[6] > .48 || y < riverY(z) + .4 || y > 146) continue;
     bushes.push(transform(x, y - .12, z, mix(.55, 1.55, random()), random() * 6.28, 1.2));
@@ -1246,7 +1757,7 @@ function plantPositions() {
   for (let i = 0; i < 1650; i++) {
     const x = mix(-622, 617, random()), z = mix(-835, 495, random());
     const distance = Math.abs(x - riverX(z));
-    if (Math.hypot(x - lodge.x, z - lodge.z) < 15 || distance < 13 || nearestRoad(x, z, 7.5)) continue;
+    if (isClearing(x,z) || Math.hypot(x - lodge.x, z - lodge.z) < 15 || distance < 13 || nearestRoad(x, z, 7.5)) continue;
     const height = groundHeight(x, z);
     if (height > 203) continue;
     if (random() < 0.055) {
@@ -1276,7 +1787,7 @@ function plantPositions() {
       if(!occupied(x,z,1)) bushes.push(transform(x,groundHeight(x,z)-.1,z,.65+hash(i,8),i,1.55));
     }
   }
-  treeMatrices.push(...trees.flat(),...deciduous);
+  for (const group of [...trees, deciduous]) for (const matrix of group) treeMatrices.push(matrix);
   return { trees, rocks, ferns, deciduous, bushes };
 }
 
@@ -1313,7 +1824,7 @@ function addWildflowers() {
 async function makeNature() {
   const { trees, rocks, ferns, deciduous, bushes } = plantPositions();
   addWildflowers();
-  viewport.dataset.trees = String(trees.reduce((count, group) => count + group.length, deciduous.length));
+  viewport.dataset.trees = String(treeMatrices.length);
   viewport.dataset.bushes = String(bushes.length);
   viewport.dataset.deciduous = String(deciduous.length);
 
@@ -1372,8 +1883,16 @@ async function makeNature() {
       prototype = fitModel(fallback(), height);
     }
     if (file === 'fab-grass') prepareGrass(prototype);
-    else instances(prototype, values, true);
+    else {
+      instances(prototype, values, true);
+      const parts = [];
+      prototype.traverse(part => {
+        if (part.isMesh) parts.push({geometry: part.geometry.clone().applyMatrix4(part.matrixWorld), surface: part.material});
+      });
+      forestModels.set(file, parts);
+    }
   }));
+  prepareWoodland();
   return loaded;
 }
 
@@ -1382,7 +1901,7 @@ function buildGuardrails(junctions){
   const steel=material('#b5bdbe',{roughness:.55,metalness:.18,side:T.DoubleSide,flatShading:true});
   const supports=[],reflectors=[],positions=[],faces=[],segments=[];
   const profile=[[.035,.44],[-.04,.51],[-.055,.56],[.029,.635],[-.055,.706],[-.04,.77],[.035,.84]];
-  for(const road of [pass,east,ridgeRoad]){
+  for(const road of [pass, ...asphaltRoads]){
     const pts=road.points;
     const offsets=pts.map((p,i)=>{
       const d=pts[Math.min(pts.length-1,i+1)].clone().sub(pts[Math.max(0,i-1)]);
@@ -1396,7 +1915,8 @@ function buildGuardrails(junctions){
         const test=p.clone().addScaledVector(along[i],20);
         const drop=p.y-groundHeight(test.x,test.z);
         const outer=along[i].dot(pts[Math.max(0,i-7)].clone().add(pts[Math.min(pts.length-1,i+7)]).addScaledVector(p,-2))< -2.35;
-        return (road===pass&&p.y>38&&side===1)||drop>5.5||(p.y>30&&outer&&drop>-.7);
+        const cliffside = coastDistance(p.x, p.z) < 145 && coastDistance(test.x, test.z) < coastDistance(p.x, p.z);
+        return cliffside||(road===pass&&p.y>38&&side===1)||drop>5.5||(p.y>30&&outer&&drop>-.7);
       });
       const keep=safe.map((ok,i)=>ok&&need.slice(Math.max(i-6,0),i+7).some(Boolean));
       for(let start=0;start<pts.length;){
@@ -1458,11 +1978,11 @@ async function addRoadside() {
     return position;
   }
   const junctions = roads.flatMap(r => [r.points[0], r.points.at(-1)]);
-  for (const road of [east, ridgeRoad, west, forestRoad]) {
+  for (const road of [...asphaltRoads, west, forestRoad, ...outerDirt]) {
     const dirt = dirtRoads.has(road);
     for (let i = 9; i < road.points.length - 2; i += dirt ? 14+Math.floor(hash(i,21)*24) : 11) {
       const p = road.points[i];
-      if ((road===west && p.x>42) || junctions.some(j => p.distanceTo(j) < 16) || Math.abs(p.x - riverX(p.z)) < 36) continue;
+      if ((road===west && p.x>42) || junctions.some(j => p.distanceTo(j) < 16) || (hasRiver(p.z) && Math.abs(p.x - riverX(p.z)) < 36)) continue;
       for (const side of [-1, 1]) if(!dirt||hash(i,side)>.53) (dirt ? markers : posts).push(roadside(road, i, side, road.width / 2 + .65));
     }
   }
@@ -1511,6 +2031,10 @@ const presets = {
   strasse: { eye: V(82, 16, 155), target: V(24, 10, 138) },
   tal: { eye: V(236, 150, 339), target: V(8, 42, -105) },
   pass: { eye: V(350, 235, -167), target: V(238, 80, -306) },
+  gipfel: { eye: V(2500, 760, -1040), target: V(2120, 830, -2150), spawn: V(2050, 612, -1790) },
+  kueste: { eye: V(-3510, 235, -420), target: V(coastX(-565) + 66, 131, -565) },
+  see: { eye: V(350, 164, 2310), target: V(lake.x, lake.y, lake.z), spawn: V(170, 51, 2340) },
+  muendung: { eye: V(-3450, 235, -2640), target: V(-3140, 57, -2960), spawn: V(...cliffNode(-2030,120,58)) },
   bach: { eye: V(38, 30, 194), target: V(-44, 13, 110) }
 };
 const look = presets.tal.target.clone();
@@ -1525,8 +2049,8 @@ const keys = new Map([
 
 function chooseView(name) {
   driver?.stop();
-  driver?.setDestination(presets[name].target);
   const view = presets[name];
+  driver?.setDestination(view.spawn ?? view.target);
   nextEye.copy(view.eye);
   nextLook.copy(view.target);
   document.querySelectorAll('[data-view]').forEach(button => {
@@ -1539,7 +2063,7 @@ function orbit(theta, phi, scale = 1) {
   sphere.setFromVector3(eyeOffset.copy(nextEye).sub(nextLook));
   sphere.theta += theta;
   sphere.phi = clamp(sphere.phi + phi, 0.21, 1.66);
-  const radius = clamp(sphere.radius * scale, 25, 1150);
+  const radius = clamp(sphere.radius * scale, 25, 2600);
   sphere.radius = radius;
   nextEye.copy(nextLook).add(eyeOffset.setFromSpherical(sphere));
   nextEye.y = Math.max(nextEye.y, heightAt(nextEye.x, nextEye.z) + 2.4);
@@ -1585,11 +2109,12 @@ const mapLayer = document.createElement('canvas');
 mapLayer.width = map.width;
 mapLayer.height = map.height;
 const mapPen = mapLayer.getContext('2d');
-const scaleMap = .134;
-const mapX = x => 187 + x * scaleMap;
-const mapY = z => 141 + z * scaleMap;
-const worldX = px => (px - 187) / scaleMap;
-const worldZ = py => (py - 141) / scaleMap;
+const scaleMap = Math.min(map.width / (bounds.maxX - bounds.minX + 520), map.height / (bounds.maxZ - bounds.minZ + 520));
+const centerX = (bounds.minX + bounds.maxX) / 2, centerZ = (bounds.minZ + bounds.maxZ) / 2;
+const mapX = x => map.width / 2 + (x - centerX) * scaleMap;
+const mapY = z => map.height / 2 + (z - centerZ) * scaleMap;
+const worldX = px => centerX + (px - map.width / 2) / scaleMap;
+const worldZ = py => centerZ + (py - map.height / 2) / scaleMap;
 map.addEventListener('click', event => {
   if (!terrainGrid.positions) return;
   const rect = map.getBoundingClientRect();
@@ -1618,21 +2143,28 @@ function mapPath(points, color, width, dash = []) {
 function prepareMap() {
   for (let py = 0; py < map.height; py += 4) {
     for (let px = 0; px < map.width; px += 4) {
-      const elevation = Math.floor(heightAt(worldX(px), worldZ(py), false) / 20) * 3;
-      mapPen.fillStyle = 'rgb(' + (28 + elevation) + ',' + (54 + elevation) + ',' + (48 + elevation) + ')';
+      const x = worldX(px), z = worldZ(py), y = heightAt(x, z, false);
+      const elevation = Math.floor(clamp(y, 0, 620) / 36) * 6;
+      mapPen.fillStyle = coastDistance(x,z) < 0 || lakeDistance(x,z) < 1 ? '#28566d'
+        : y > 640 ? '#cadce0' : `rgb(${37 + elevation},${68 + elevation},${56 + elevation})`;
       mapPen.fillRect(px, py, 4, 4);
     }
   }
-  const water = Array.from({ length: 260 }, (_, i) => ({ z: -1100 + i * 10, x: riverX(-1100 + i * 10) }));
-  mapPath(water, '#63cdd0', 4);
-  for (const road of roads) mapPath(road.points, '#152822', lanes.includes(road)?3:8);
+  const water = Array.from({ length: 1 + (riverEnd - riverStart) / 10 }, (_, i) => ({ z: riverStart + i * 10, x: riverX(riverStart + i * 10) }));
+  mapPath(water, '#63cdd0', 2);
+  const outlet = Array.from({ length: 1 + Math.ceil((forkX - mouthX) / 15) }, (_, i) => {
+    const x = Math.max(mouthX, forkX - i * 15);
+    return { x, z: branchZ(x) };
+  });
+  mapPath(outlet, '#63cdd0', 2);
+  for (const road of roads) mapPath(road.points, '#152822', lanes.includes(road)?1.6:4.2);
   for (const road of roads) {
     const dirt = dirtRoads.has(road);
-    if(lanes.includes(road)){mapPath(road.points,'#f1deb3',1.8);continue;}
-    mapPath(road.points, dirt ? '#e7af65' : '#e5e9d8', 4, dirt ? [6,4] : []);
+    if(lanes.includes(road)){mapPath(road.points,'#f1deb3',.9);continue;}
+    mapPath(road.points, dirt ? '#e7af65' : '#e5e9d8', 2.15, dirt ? [4,2.4] : []);
   }
   for(const b of plots.slice(villageCount).concat(plots[3])){
-    const x=mapX(b.x),z=mapY(b.z)-(b.type===6?10:0),r=b.type===6?4:5;
+    const x=mapX(b.x),z=mapY(b.z)-(b.type===6?5:0),r=b.type===6?2.5:3;
     mapPen.beginPath();mapPen.moveTo(x-r,z+r);mapPen.lineTo(x-r,z-r*.3);mapPen.lineTo(x,z-r);mapPen.lineTo(x+r,z-r*.3);mapPen.lineTo(x+r,z+r);mapPen.closePath();
     mapPen.lineWidth=3;mapPen.strokeStyle='#213831';mapPen.stroke();mapPen.fillStyle='#ffcc87';mapPen.fill();
   }
@@ -1648,7 +2180,7 @@ function drawMap() {
   pen.beginPath();
   if(driver?.active){
     pen.save();pen.translate(x,y);pen.rotate(-driver.yaw);
-    pen.moveTo(0,-14);pen.lineTo(10,11);pen.lineTo(0,7);pen.lineTo(-10,11);pen.closePath();pen.restore();
+    pen.moveTo(0,-9);pen.lineTo(6,7);pen.lineTo(0,4);pen.lineTo(-6,7);pen.closePath();pen.restore();
   }else pen.arc(x, y, 6, 0, Math.PI * 2);
   pen.fillStyle = '#ffffff';
   pen.fill();
@@ -1691,16 +2223,23 @@ async function start() {
   const sky = makeSky();
   ground();
   makeRiver();
+  makeLake();
+  makeSea();
   makeRoutes();
   buildAlm();
   addRockFormations();
   prepareMap();
   controls();
-  const assets = await Promise.allSettled([addMountains(), makeNature(), addRoadside(), buildVillage()]);
+  const assets = await Promise.allSettled([addMountains(), makeNature(), addRoadside(), buildVillage(),
+    createScenery({scene,loader,assetUrl,pastures,lighthouse,lake,riverX,riverY,riverBank,coastX,groundHeight,nearestRoad,
+      waterHeight,barriers,hash,roads})]);
+  const animateScenery = assets[4].value;
+  viewport.dataset.scenery = assets[4].status;
+  viewport.dataset.pastures = String(pastures.length);
   scene.traverse(object => {
     if (!object.isMesh || !object.material.isMeshStandardMaterial) return;
     object.receiveShadow = true;
-    object.castShadow = true;
+    object.castShadow = !object.userData.lightweight;
   });
   renderer.shadowMap.needsUpdate = true;
   transcoder.dispose();
@@ -1708,7 +2247,8 @@ async function start() {
   viewport.dataset.fabModels = String(assets[1].value ?? 0);
   viewport.dataset.mountains = String(assets[0].status === 'fulfilled');
   viewport.dataset.roadside = String(assets[2].status === 'fulfilled');
-  driver=createDriver({guardrails,audio,camera,pavement,scene,roads,pass,plots,lodge,trees:treeMatrices,barriers,groundHeight,nearestRoad,riverX,riverY,riverWidth,eye:nextEye,look:nextLook,select:chooseView,renderer,loader});
+  const outside = (x, z) => !inBounds(x, z) || coastDistance(x, z) < 34;
+  driver=createDriver({guardrails,audio,camera,pavement,scene,roads,plots,lodge,trees:treeMatrices,barriers,groundHeight,nearestRoad,waterHeight,outside,eye:nextEye,look:nextLook,select:chooseView,renderer,loader});
   document.getElementById('drive').disabled=false;
   viewport.dataset.ready = 'true';
   status.hidden = true;
@@ -1722,9 +2262,15 @@ async function start() {
     look.lerp(nextLook, factor);
     if (camera.position.distanceTo(nextEye) > 2) camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x, camera.position.z) + 3);
     camera.lookAt(look);
-    audio.environment(Math.hypot(camera.position.x-riverX(camera.position.z),camera.position.y-riverY(camera.position.z)));
+    const {x,y,z} = camera.position;
+    const streamDistance = hasRiver(z) ? Math.hypot(x-riverX(z),y-riverY(z)) : Infinity;
+    const outletDistance = x < forkX ? Math.hypot(z-branchZ(x),y-branchY(x)) : Infinity;
+    const shoreDistance = Math.min(Math.max(0,coastDistance(x,z)), Math.abs(lakeDistance(x,z)-1)*lake.width);
+    audio.environment(Math.min(streamDistance,outletDistance),shoreDistance,y);
     sky.position.copy(camera.position);
     waterTime.value = time / 1000;
+    animateScenery?.(waterTime.value);
+    updateWoodland();
     updateGrass();
     if (sun.target.position.distanceTo(nextLook) > 280) {
       sun.target.position.copy(nextLook);

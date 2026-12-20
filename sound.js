@@ -102,7 +102,7 @@ function mixer(ctx){
   const air=noise(cabin,690,1.3),roll=noise(cabin,370,.72),wind=noise(cabin,255,.55);
   const grit=noise(cabin,1600,.65,buffer(2,t=>(Math.random()*2-1)*(.24+.76*Math.random()**10)));
   const skid=noise(cabin,1100,6),brake=noise(cabin,1590,12);
-  const breeze=noise(fx,495,.62),stream=noise(fx,1800,.5);
+  const breeze=noise(fx,495,.62),stream=noise(fx,1800,.5),surf=noise(fx,770,.4);
   // Edvvc, Goodwood 2009, CC BY-SA 3.0. Loop edits and attribution in alpen-assets.html.
   const recordings=[];
   const inlet=noise(cabin,2300,1.8);
@@ -134,9 +134,12 @@ function mixer(ctx){
     volume(m,e,mute){
       smooth(master.gain,mute?0:.91,.035);smooth(music.gain,m);smooth(fx.gain,e);
     },
-    environment(distance){
-      breeze(.064+.018*Math.sin(ctx.currentTime*.43));
+    environment(distance,shore,altitude){
+      const gust = Math.min(1,Math.max(0,altitude/630));
+      breeze(.064+.018*Math.sin(ctx.currentTime*.43)+gust*.047,495+gust*155);
       stream(.165/(1+(distance/24)**2));
+      const swell = .5 + .32*Math.sin(ctx.currentTime*.77) + .18*Math.sin(ctx.currentTime*1.63);
+      surf((.06+.13*swell)/(1+(shore/83)**2),510+420*swell);
     },
     stop(){smooth(car.gain,0,.08);gear=previous=previousGas=boost=0;},
     hit(speed){
@@ -226,6 +229,6 @@ export function createAudio(){
     if(e.code==='KeyM'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){start();muted=!muted;apply();}
   });
   apply();
-  return {start,drive:(...args)=>bus?.drive(...args),stop:()=>bus?.stop(),hit:v=>bus?.hit(v),environment:d=>bus?.environment(d)};
+  return {start,drive:(...args)=>bus?.drive(...args),stop:()=>bus?.stop(),hit:v=>bus?.hit(v),environment:(...args)=>bus?.environment(...args)};
 }
 

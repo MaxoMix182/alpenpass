@@ -128,7 +128,7 @@ function rallyCar(){
   shadow.rotation.x=-Math.PI/2;shadow.scale.set(1.09,2.19,1);
   return {car,shell,wheels,brake,cockpit};
 }
-export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,plots,lodge,trees,barriers,groundHeight,nearestRoad,riverX,riverY,riverWidth,eye,look,select,renderer,loader}){
+export function createDriver({guardrails,audio,camera,pavement,scene,roads,plots,lodge,trees,barriers,groundHeight,nearestRoad,waterHeight,outside,eye,look,select,renderer,loader}){
   const fallback=rallyCar(),car=fallback.car,cockpit=fallback.cockpit,oldShell=fallback.shell,oldWheels=fallback.wheels,oldBrake=fallback.brake;
   let shell=oldShell,wheels=oldWheels,brake=oldBrake,s1Root=null,usingS1=false;
   scene.add(car);car.visible=false;
@@ -177,7 +177,7 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,
   }
   const buildings=plots.concat({...lodge,width:16});
   function blocked(x,z){
-    if(Math.abs(x)>1550||z>1490||z< -1580)return true;
+    if(outside(x,z))return true;
     if(buildings.some(b=>Math.abs(x-b.x)<15&&Math.hypot(x-b.x,z-b.z)<b.width*.48+1))return true;
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const group=obstacles.get(key(x+i*12,z+j*12));
@@ -189,15 +189,22 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,
   let active=false, x,z,yaw,camYaw,speed=0,slip=0,steer=0,acc=0,travel=0,distance=0,bodyY=0,pitch=0,roll=0,positioned=false;
   const held=new Set(),down=code=>Number(held.has(code));
   function sample(x,z,exact=false){
-    const road=nearestRoad(x,z,7);
+    const road=nearestRoad(x,z,12);
     if(road && road.distance<=road.width*.5){
       const base=road.y+(road.bridge?.1:.025);
       return {y:exact?pavement(x,z,base):base,surface:road.bridge?'Brücke':road.dirt?'Schotter':'Asphalt',grip:road.dirt?.69:1,bridge:road.bridge};
     }
-    return {y:groundHeight(x,z),surface:'Wiese',grip:.42};
+    const ground = groundHeight(x,z);
+    if (road?.outer && road.distance < road.width / 2 + (road.dirt ? 1.65 : 4.5)) {
+      const shoulder = road.distance - road.width / 2;
+      const blend = T.MathUtils.smoothstep(shoulder, 0, road.dirt ? 1.65 : 4.5);
+      const y = lerp(road.y, ground, blend);
+      return {y:exact ? pavement(x,z,y) : y,surface:'Schotter',grip:.56};
+    }
+    return {y:ground,surface:'Wiese',grip:.42};
   }
   const tach={rpm:1020,gear:1,boost:0};
-  let fp=false,steeringInput=0,yawRate=0,skid=0,load=0;
+  let fp=false,steeringInput=0,yawRate=0,skid=0,load=0,drift=0;
   const fx=tireEffects(scene,sample);
   function applyMode(){
     cockpit.cab.visible=fp;
@@ -260,7 +267,7 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,
     loader.load(url,gltf=>{try{useS1(gltf);}catch(error){console.warn('S1-Modell unbrauchbar, Ersatzauto bleibt',error);}},undefined,error=>console.warn('S1-Modell nicht geladen, Ersatzauto bleibt',error));
   }
   function stop(){
-    audio.stop();mode(false);fx.reset();steeringInput=yawRate=skid=0;
+    audio.stop();mode(false);fx.reset();steeringInput=yawRate=skid=drift=0;
     held.clear();speed=slip=steer=0;active=false;car.visible=false;
     document.body.classList.remove('driving');
   }
@@ -268,7 +275,7 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,
     const p=road.points[index],a=road.points[Math.max(index-1,0)],b=road.points[Math.min(index+1,road.points.length-1)];
     x=p.x;z=p.z;bodyY=p.y;yaw=camYaw=Math.atan2(a.x-b.x,a.z-b.z);
     tach.rpm=1020;tach.gear=1;tach.boost=0;
-    fx.reset();steeringInput=yawRate=skid=load=0;speed=slip=steer=acc=roll=pitch=0;positioned=true;
+    fx.reset();steeringInput=yawRate=skid=load=drift=0;speed=slip=steer=acc=roll=pitch=0;positioned=true;
   }
   function jump(tx,tz){
     let best=Infinity,route,index;
@@ -281,70 +288,62 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,
   function start(){
     audio.start();
     if(destination){jump(destination.x,destination.z);destination=null;}
-    else if(!positioned)spawn(pass,43);
+    else if(!positioned)jump(122,385);
     active=true;car.visible=true;document.body.classList.add('driving');
     document.activeElement?.blur();draw(1);
   }
   function step(dt){
     const s=sample(x,z), throttle=down('KeyW')-down('KeyS'),hand=down('Space');
     const turn=down('KeyA')-down('KeyD');
-    const v=Math.abs(speed),dir=Math.sign(speed)||1;
+    const v=Math.abs(speed);
     const forwardX=-Math.sin(yaw),forwardZ=-Math.cos(yaw);
     const slope=(sample(x+forwardX,z+forwardZ).y-sample(x-forwardX,z-forwardZ).y)*.5;
     const braking=throttle*speed<-.3;
-    const blend=clamp((v-2)/4,0,1);
     const gas=braking?0:Math.abs(throttle);
-    // Progressive keyboard steering and a mild countersteer assist when the rear slides.
-    const rate=turn&&turn*steeringInput>=0?2.75-.82*blend:5.25;
-    steeringInput+=clamp(turn-steeringInput,-dt*rate,dt*rate);
-    const command=steeringInput*(.52+.48*Math.abs(steeringInput));
-    const lock=.49/(1+.005*v*v)+.033*blend;
-    const assist=hand?0:clamp(slip/(v+4)*.26,-.119,.119)*dir*blend;
-    steer=lerp(steer,command*lock-assist,1-Math.exp(-dt*13));
+    const handbrake = hand * clamp((speed - 2) / 5, 0, 1);
+    drift = lerp(drift, handbrake, 1 - Math.exp(-dt * (hand ? 17 : 8)));
+    const countersteering = turn * steeringInput < 0;
+    steeringInput = lerp(steeringInput, turn, 1 - Math.exp(-dt * (countersteering ? 22 : 14)));
+    const command = steeringInput * (.8 + .2 * Math.abs(steeringInput));
 
-    // Axle loads, combined longitudinal/lateral tire forces and rear-biased AWD.
-    const frontShare=clamp(.555-load*.019,.36,.78);
-    const mu=12.4*s.grip+.0011*v*v;
-    const demand=braking?13.5:throttle<0?5.8:Math.min(10.3,247/Math.max(1,v));
-    const drive=throttle*demand*(hand?.48:1);
-    const split=braking?.68:hand?.86:.44;
-    function tire(weight,power,lateral,locked){
-      const capacity=mu*weight;
-      const longitudinal=clamp(power,-capacity*.94,capacity*.94);
-      const available=Math.sqrt(Math.max(0,capacity**2-longitudinal**2*.72))*(locked?.19:1);
-      const angle=Math.atan2(lateral,Math.max(v,5));
-      return {longitudinal,side:-available*Math.tanh(angle*(s.grip>.8?11:8.5)),angle};
-    }
-    const front=tire(frontShare,drive*split,slip-yawRate*axleFront+speed*Math.tan(steer),false);
-    const rear=tire(1-frontShare,drive*(1-split),slip+yawRate*axleRear,hand);
+    // The handbrake loosens the rear while the front wheels retain steering authority.
+    const demand = braking ? 14.5 : throttle < 0 ? 6.2 : Math.min(12.2, 294 / Math.max(1, v));
+    const traction = (.63 + .37 * s.grip) * (1 - .18 * drift);
+    const drag = .32 + (1 - s.grip) * .95 + (.0019 + (1 - s.grip) * .012) * v * v
+      + hand * (1.7 + 1.15 * (1 - gas)) + Math.abs(slip) * .04;
+    const slideAngle = Math.atan2(slip, Math.max(v, 1));
     const oldSpeed=speed;
-    const drag=.32+(1-s.grip)*2.1+(.00185+(1-s.grip)*.021)*v*v+hand*5.7+Math.abs(slip)*.18;
-    speed+=(front.longitudinal+rear.longitudinal-9.81*clamp(slope,-.7,.7)-slip*yawRate)*dt;
+    speed += (throttle * demand * traction - 9.81 * clamp(slope, -.7, .7)) * dt;
     speed=Math.sign(speed)*Math.max(0,Math.abs(speed)-drag*dt);
     if((!throttle||hand)&&Math.abs(speed)<.15)speed=0;
     speed=clamp(speed,-11,61);
     load=lerp(load,(speed-oldSpeed)/dt,1-Math.exp(-dt*6));
-    const kinematic=speed*Math.tan(steer)/(axleFront+axleRear);
-    const moment=rear.side*axleRear-front.side*axleFront;
-    const damping=hand?1.35:2.1+gas*.55;
-    const limit=Math.min(1.7,(mu+3)/Math.max(4,v)*(hand?2.45:1.13));
-    const recovery=hand?0:clamp((Math.abs(slip)-.85)/3,0,1)*blend;
-    const stabilizer=recovery*(yawRate*3.6+dir*clamp(slip/(v+1),-.7,.7)*6.8);
-    yawRate=clamp(yawRate+(moment/1.49-damping*yawRate-stabilizer)*dt,-limit,limit);
-    yawRate=lerp(yawRate,kinematic,(1-blend)*(1-Math.exp(-dt*19)));
-    yaw+=yawRate*dt;
-    slip+=(speed*yawRate+front.side+rear.side)*dt;
-    slip*=Math.exp(-dt*((1-blend)*12+(hand?.21:.7+gas*.56)));
-    slip=clamp(slip,-v*.76,v*.76);
-    skid=clamp(Math.max(hand*.94,braking?.62:0,(Math.abs(rear.angle)-.086)*3.7,(Math.abs(front.angle)-.15)*1.8),0,1);
+
+    const direction = Math.sign(speed);
+    const moving = clamp(Math.abs(speed) / 5, 0, 1);
+    const gripTurn = Math.min(1.42, (11 + s.grip * 6) / Math.max(v, 8));
+    const driftTurn = Math.min(1.46, 22 / Math.max(v, 12));
+    // Releasing the handbrake blends back to grip and aligns the nose with the car's path.
+    const alignment = lerp(2.8, .26, drift) * (1 - .64 * Math.abs(command));
+    const yawTarget = direction * moving * (command * lerp(gripTurn, driftTurn, drift) - slideAngle * alignment);
+    yawRate = lerp(yawRate, yawTarget, 1 - Math.exp(-dt * (11 + 5 * drift)));
+    yaw += yawRate * dt;
+    const sideGrip = lerp(3.9 + 3.2 * s.grip, .85, drift);
+    const angle = clamp((slideAngle + direction * yawRate * dt) * Math.exp(-dt * sideGrip),
+      -.62, .62);
+    slip = Math.abs(speed) * moving * Math.tan(angle);
+    const wheelLock = lerp(.55, .23, clamp(v / 29, 0, 1));
+    steer = command * wheelLock - angle * .28 * drift;
+    skid = clamp(Math.max(drift * moving * .8, braking ? .62 : 0, Math.abs(angle) * 2.2), 0, 1);
     let dx=(-Math.sin(yaw)*speed+Math.cos(yaw)*slip)*dt;
     let dz=(-Math.cos(yaw)*speed-Math.sin(yaw)*slip)*dt;
     [dx,dz]=slideAlongRail(x,z,dx,dz);
     const next=sample(x+dx,z+dz);
     const end=Math.sign(speed)*1.02;
     const impact=blocked(x+dx,z+dz)||blocked(x+dx+forwardX*end,z+dz+forwardZ*end);
-    const ford=Math.abs(x+dx-riverX(z+dz))<riverWidth(z+dz)*.63&&!next.bridge&&next.y<riverY(z+dz)+.6;
-    if(ford||impact||(next.y-s.y>.65+Math.hypot(dx,dz)*.8)||(s.bridge&&!next.bridge&&next.y<s.y-2)){
+    const ford=!next.bridge&&next.y<waterHeight(x+dx,z+dz)+.6;
+    const move=Math.hypot(dx,dz),rise=next.y-s.y;
+    if(ford||impact||rise>.65+move*.8||rise< -1.25-move*1.15||(s.bridge&&!next.bridge&&rise< -2)){
       audio.hit(Math.abs(speed));speed*=-.22;slip=yawRate=0;
     }else{x+=dx;z+=dz;travel+=speed*dt;distance+=Math.abs(speed)*dt;}
     // Shared tachometer, gear and boost state for the dial and the sound layers.
@@ -414,7 +413,7 @@ export function createDriver({guardrails,audio,camera,pavement,scene,roads,pass,
     if(code==='Escape')element('leave').click();
   });
   window.addEventListener('keyup',e=>held.delete(codes[e.code]||e.code));
-  window.addEventListener('blur',()=>{held.clear();speed=slip=yawRate=steeringInput=0;});
+  window.addEventListener('blur',()=>{held.clear();speed=slip=yawRate=steeringInput=drift=0;});
   element('viewMode').onclick=()=>{mode(!fp);element('viewMode').blur();};
   element('drive').onclick=start;
   element('leave').onclick=()=>{select('tal');destination=null;};
