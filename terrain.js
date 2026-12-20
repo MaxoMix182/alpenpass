@@ -51,6 +51,12 @@ function noise(x, z) {
   return mix(mix(hash(ix, iz), hash(ix + 1, iz), a), mix(hash(ix, iz + 1), hash(ix + 1, iz + 1), a), b);
 }
 
+// Sharp crests for ridgelines on the higher slopes.
+function ridged(x, z) {
+  return (1 - Math.abs(2 * noise(x, z) - 1)) ** 2 * .62
+    + (1 - Math.abs(2 * noise(x * 2.07 + 13.1, z * 2.07 - 7.7) - 1)) ** 2 * .38;
+}
+
 const passNodes = [
   [134, 15, 520], [122, 13, 385], [158, 17, 290], [149, 16, 215],
   [109, 13, 144], [104, 13, 58], [132, 17, -34], [173, 25, -111],
@@ -354,12 +360,26 @@ function heightAt(x, z, grade = true) {
     hill(x, z, 539, 230, 185, 322, 106) +
     hill(x, z, 42, -806, 270, 234, 117) +
     hill(x, z, -32, -1320, 620, 280, 100);
-  const detail = (noise(x / 70, z / 70) - 0.45) * 15 + (noise(x / 22, z / 22) - 0.5) * 3.8;
+  const outer = outerHills(x, z);
+  const inner = 1 - smooth(Math.max(Math.abs(x), Math.abs(z + 60)), 1655, 1780);
+  // Broad hummocks, knolls and small bumps make the meadows rolling instead of flat.
+  // The finest octaves fade into the coarse outer grid, where they cannot be sampled.
+  const fine = mix(.06, 1, inner);
+  const crest = ridged(x / 68 + 4.7, z / 64 - 9.2) - .3;
+  const massif = smooth(outer + hills * .55, 14, 185);
+  const crags = crest * mix(6, 30, massif) * smooth(outer + hills * .3, 6, 70);
+  const hummock = (noise(x / 97 + 3.1, z / 89 - 5.7) - .5) * 20
+    + (noise(x / 46 - 7.4, z / 43 + 2.9) - .5) * 13
+    + ((noise(x / 21.5 + 12.3, z / 20.5 - 8.6) - .5) * 6.6
+      + (noise(x / 10.8 - 4.1, z / 11.2 + 15.8) - .5) * 2.9
+      + (noise(x / 5.9 + 21.7, z / 6.2 - 11.4) - .5) * .85) * fine;
+  const detail = ((noise(x / 70, z / 70) - 0.45) * 8.5 + (noise(x / 22, z / 22) - 0.5) * 2.1) * mix(.35, 1, inner);
+  const relief = detail + hummock * mix(.6, 1, smooth(distance, 14, 82)) + crags;
   const riverBlend = smooth(z, -1560, -1440) * (1 - smooth(z, 1570, riverEnd));
   const meadow = 7.2 - (clamp(z, -1440, 1440) - 140) * .009 + hill(x, z, -133, 211, 57, 34, 8) + hill(x, z, 63, 24, 33, 75, 4) + hills * mix(1, mix(0.035, 1, smooth(distance, 12, 142)), riverBlend)
-    + detail * mix(0.35, 1, smooth(distance, 20, 180));
+    + relief * mix(0.35, 1, smooth(distance, 20, 180));
   let y = mix(meadow, mix(riverY(z) - 2.5, Math.max(riverY(z) + 2.8, meadow),
-    smooth(distance, channel * 0.62, channel * 0.9 + 12)), riverBlend) + outerHills(x, z);
+    smooth(distance, channel * 0.62, channel * 0.9 + 12)), riverBlend) + outer;
   y = shapeValley(x, z, y);
   const coast = coastDistance(x, z);
   if (coast < 150) {
@@ -372,7 +392,7 @@ function heightAt(x, z, grade = true) {
   if (near) {
     const margin = smooth(Math.max(Math.abs(x) - 1680, Math.abs(z + 60) - 1680), -70, -5);
     const blend = Math.max(1 - smooth(coast, 25, 38),
-      smooth(near.distance, near.width / 2 + 7 + 14 * margin, near.outer ? 79 : 42 + 27 * smooth(near.y,35,110)),
+      smooth(near.distance, near.width / 2 + 7 + 14 * margin, near.outer ? 48 : 23 + 16 * smooth(near.y,35,110)),
       riverBlend * (1 - smooth(distance, channel * 0.76, channel * 1.15)));
     y = mix(near.y - (near.outer ? .34 + .22 * margin : .42), y, blend);
     // At a fork the grid can interpolate between two different gradients.
@@ -492,7 +512,7 @@ function layOutVillage() {
         if (!best || cost < best.cost) best = {cost, center, house, along, side, p: road.points[i-14]};
       }
     }
-    if (!best || best.cost > 28) continue;
+    if (!best || best.cost > 36) continue;
     const {house, center, p} = best;
     plot([3,0,4,1][pastures.length % 4], 13, house.x, house.z, p);
     reserveClearing(house.x, house.z, 16);
@@ -674,54 +694,149 @@ function meadowTexture() {
 }
 
 const meadowMap = meadowTexture();
-function applyMeadowTexture(surface, blades) {
-  surface.customProgramCacheKey = () => blades ? 'meadow-blades' : 'meadow-ground';
+function terrainTexture(name, srgb) {
+  const texture = textureLoader.load(assetUrl(name));
+  texture.colorSpace = srgb ? T.SRGBColorSpace : T.NoColorSpace;
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.anisotropy = 8;
+  texture.minFilter = T.LinearMipmapLinearFilter;
+  texture.magFilter = T.LinearFilter;
+  return texture;
+}
+const terrainMaps = {
+  grass: terrainTexture('terrain-grass.jpg', true), grassN: terrainTexture('terrain-grass-n.jpg', false),
+  alpine: terrainTexture('terrain-alpine.jpg', true), alpineN: terrainTexture('terrain-alpine-n.jpg', false),
+  rock: terrainTexture('terrain-rock.jpg', true), rockN: terrainTexture('terrain-rock-n.jpg', false),
+  snow: terrainTexture('terrain-snow.jpg', true), snowN: terrainTexture('terrain-snow-n.jpg', false)
+};
+const toLinear = c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+const meanLinear = (r, g, b) => V(toLinear(r), toLinear(g), toLinear(b));
+const terrainMeans = {
+  grass: meanLinear(.592, .515, .350), alpine: meanLinear(.446, .381, .143),
+  rock: meanLinear(.513, .412, .315), snow: meanLinear(.725, .715, .710)
+};
+
+// Blend four PBR ground layers in world space: valley grass, alpine turf, rock and snow.
+// A per-vertex biome attribute comes from the terrain colors, so roads, banks and farms keep their palette.
+function applyGroundTexture(surface) {
+  surface.customProgramCacheKey = () => 'terrain-detail';
   surface.onBeforeCompile = shader => {
-    shader.uniforms.windTime = waterTime;
     shader.uniforms.meadowMap = { value: meadowMap };
-    shader.vertexShader = 'varying vec3 meadowPoint;\n' + shader.vertexShader;
-    shader.fragmentShader = 'uniform sampler2D meadowMap; varying vec3 meadowPoint;\n' + shader.fragmentShader;
-    if (blades) {
-      shader.vertexShader = 'uniform float windTime; attribute vec3 slopeNormal;\n' + shader.vertexShader
-        .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * slopeNormal;')
-        .replace('#include <begin_vertex>', `
-          vec3 transformed = position;
-          vec3 root = instanceMatrix[3].xyz;
-          float visibility = 1. - smoothstep(52., 88., distance(root, cameraPosition));
-          transformed.y *= visibility;
-          transformed.y -= (1. - visibility) * .14;
-          float gust = sin(dot(root.xz, vec2(.37,.2)) + windTime * 1.8);
-          transformed.x += max(0., transformed.y) * (.075 * gust + .04 * sin(root.z + windTime * 3.));
-        `);
-      // The Fab leaf cutout supplies opacity. The meadow supplies its pigment and light.
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <map_fragment>', `
-          #ifdef USE_MAP
-            vec4 grassSample = texture2D(map, vMapUv);
-            diffuseColor.a *= grassSample.a;
-            diffuseColor.rgb *= .93 + .22 * grassSample.g;
-          #endif
-          diffuseColor.rgb *= mix(.75, 1.08, smoothstep(0., .42, meadowPoint.y));
-        `)
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;');
+    for (const [name, map] of [['tGrass', 'grass'], ['tGrassN', 'grassN'], ['tAlpine', 'alpine'],
+      ['tAlpineN', 'alpineN'], ['tRock', 'rock'], ['tRockN', 'rockN'], ['tSnow', 'snow'], ['tSnowN', 'snowN']]) {
+      shader.uniforms[name] = { value: terrainMaps[map] };
     }
-    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
-      (blades ? 'meadowPoint = (instanceMatrix * vec4(transformed, 1.)).xyz; meadowPoint.y = transformed.y;' : 'meadowPoint = transformed;') +
-      '\n#include <project_vertex>');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
-      #include <color_fragment>
-      vec2 field = meadowPoint.xz;
-      float fine = texture2D(meadowMap, field / 5.3).r;
-      float coarse = texture2D(meadowMap, mat2(.8,.6,-.6,.8) * field / 27.).r;
-      float cover = clamp((diffuseColor.g - diffuseColor.b) * 8., 0., 1.);
-      diffuseColor.rgb *= 1. + cover * ((fine - .72) * .95 + (coarse - .72) * .76);
-    `);
+    shader.uniforms.uMeanGrass = { value: terrainMeans.grass };
+    shader.uniforms.uMeanAlpine = { value: terrainMeans.alpine };
+    shader.uniforms.uMeanRock = { value: terrainMeans.rock };
+    shader.uniforms.uMeanSnow = { value: terrainMeans.snow };
+    shader.vertexShader = `attribute vec3 aBiome;\nvarying vec3 vTerrainPos;\nvarying vec3 vTerrainBiome;\nvarying vec3 vTerrainNormal;\n`
+      + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        vTerrainPos = (modelMatrix * vec4(position, 1.)).xyz;
+        vTerrainBiome = aBiome;
+        vTerrainNormal = normalize(mat3(modelMatrix) * normal);`);
+    shader.fragmentShader = `uniform sampler2D meadowMap, tGrass, tGrassN, tAlpine, tAlpineN, tRock, tRockN, tSnow, tSnowN;
+      uniform vec3 uMeanGrass, uMeanAlpine, uMeanRock, uMeanSnow;
+      varying vec3 vTerrainPos; varying vec3 vTerrainBiome; varying vec3 vTerrainNormal;\n`
+      + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec3 tp = vTerrainPos;
+        vec2 top = tp.xz;
+        float snowW = clamp(vTerrainBiome.y, 0., 1.);
+        float rockW = clamp(vTerrainBiome.x, 0., 1.) * (1. - snowW);
+        float grassW = clamp(1. - rockW - snowW, 0., 1.);
+        float alpineW = clamp(vTerrainBiome.z, 0., 1.) * grassW;
+        float lowW = grassW - alpineW;
+        vec3 invG = 1. / max(uMeanGrass, vec3(.05));
+        vec3 invA = 1. / max(uMeanAlpine, vec3(.05));
+        vec3 invR = 1. / max(uMeanRock, vec3(.05));
+        vec3 invS = 1. / max(uMeanSnow, vec3(.05));
+        vec3 gD = mix(texture2D(tGrass, top * vec2(.088, .083)).rgb * invG,
+          texture2D(tGrass, mat2(.8, .6, -.6, .8) * top * .027 + vec2(.37, .19)).rgb * invG, .3);
+        vec3 aD = mix(texture2D(tAlpine, top * vec2(.092, .098) + vec2(.21, .63)).rgb * invA,
+          texture2D(tAlpine, mat2(.6, -.8, .8, .6) * top * .029 + vec2(.43, .11)).rgb * invA, .3);
+        vec2 rockUv = vec2(dot(top, vec2(.74, .67)), tp.y) * .095 + top * .031;
+        vec3 rD = mix(texture2D(tRock, rockUv).rgb * invR,
+          texture2D(tRock, rockUv * .32 + vec2(.5, .2)).rgb * invR, .28);
+        vec3 sD = mix(texture2D(tSnow, top * .032 + vec2(.12, .44)).rgb * invS,
+          texture2D(tSnow, top * .093 + vec2(.4, .71)).rgb * invS, .35);
+        vec3 detail = gD * lowW + aD * alpineW + rD * rockW + sD * snowW;
+        detail = clamp(detail, vec3(.32), vec3(2.05));
+        diffuseColor.rgb *= mix(vec3(1.), detail, .95);
+        float macro = texture2D(tGrass, top * .0072 + vec2(.61, .27)).g;
+        float warmth = texture2D(tGrass, top * .0041 + vec2(.17, .73)).r;
+        vec3 vegTint = vec3(.94 + .13 * warmth, .96 + .10 * macro, .92 + .06 * macro);
+        diffuseColor.rgb *= mix(vec3(1.), vegTint, clamp((lowW + alpineW) * .8, 0., 1.));
+        float cover = clamp((diffuseColor.g - diffuseColor.b) * 7., 0., 1.) * grassW;
+        float fineM = texture2D(meadowMap, top / 5.3).r;
+        float coarseM = texture2D(meadowMap, mat2(.8, .6, -.6, .8) * top / 27.).r;
+        diffuseColor.rgb *= 1. + cover * ((fineM - .72) * .5 + (coarseM - .72) * .45);
+      `)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+        {
+          vec3 nG = texture2D(tGrassN, top * vec2(.088, .083)).xyz * 2. - 1.;
+          vec3 nG2 = texture2D(tGrassN, top * .027 + vec2(.37, .19)).xyz * 2. - 1.;
+          vec3 nA = texture2D(tAlpineN, top * vec2(.092, .098) + vec2(.21, .63)).xyz * 2. - 1.;
+          vec3 nR = texture2D(tRockN, rockUv).xyz * 2. - 1.;
+          vec3 nS = texture2D(tSnowN, top * .05).xyz * 2. - 1.;
+          vec3 nW = normalize(vTerrainNormal);
+          float topness = smoothstep(.35, .72, nW.y);
+          vec2 bump = (nG.xy * .9 + nG2.xy * .3) * lowW
+            + (nA.xy * .85 + nG2.xy * .25) * alpineW
+            + nR.xy * 1.7 * rockW + nS.xy * .45 * snowW;
+          vec3 pn = nW + vec3(bump.x, 0., bump.y) * (.75 + .45 * topness);
+          pn.y -= nR.y * .25 * rockW * (1. - topness);
+          normal = normalize(mat3(viewMatrix) * normalize(pn));
+        }
+      `);
   };
 }
 
-// Keep the original lattice around narrow roads and bridges. The outer grid
-// has a lower density and shares vertices and normals across tile boundaries.
-const innerCells = 560, outerCells = 112, innerStep = 6, outerStep = 15;
+// Wind and colour for the instanced grass blades. The Fab leaf cutout supplies opacity;
+// the painted meadow supply supplies pigment and light.
+function applyMeadowTexture(surface) {
+  surface.customProgramCacheKey = () => 'meadow-blades';
+  surface.onBeforeCompile = shader => {
+    shader.uniforms.windTime = waterTime;
+    shader.uniforms.meadowMap = { value: meadowMap };
+    shader.vertexShader = 'uniform float windTime; attribute vec3 slopeNormal; varying vec3 meadowPoint;\n' + shader.vertexShader
+      .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * slopeNormal;')
+      .replace('#include <begin_vertex>', `
+        vec3 transformed = position;
+        vec3 root = instanceMatrix[3].xyz;
+        float visibility = 1. - smoothstep(52., 88., distance(root, cameraPosition));
+        transformed.y *= visibility;
+        transformed.y -= (1. - visibility) * .14;
+        float gust = sin(dot(root.xz, vec2(.37,.2)) + windTime * 1.8);
+        transformed.x += max(0., transformed.y) * (.075 * gust + .04 * sin(root.z + windTime * 3.));
+      `)
+      .replace('#include <project_vertex>',
+        'meadowPoint = (instanceMatrix * vec4(transformed, 1.)).xyz; meadowPoint.y = transformed.y;\n#include <project_vertex>');
+    shader.fragmentShader = 'uniform sampler2D meadowMap; varying vec3 meadowPoint;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          vec4 grassSample = texture2D(map, vMapUv);
+          diffuseColor.a *= grassSample.a;
+          diffuseColor.rgb *= .93 + .22 * grassSample.g;
+        #endif
+        diffuseColor.rgb *= mix(.75, 1.08, smoothstep(0., .42, meadowPoint.y));
+      `)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;')
+      .replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 field = meadowPoint.xz;
+        float fine = texture2D(meadowMap, field / 5.3).r;
+        float coarse = texture2D(meadowMap, mat2(.8,.6,-.6,.8) * field / 27.).r;
+        float cover = clamp((diffuseColor.g - diffuseColor.b) * 8., 0., 1.);
+        diffuseColor.rgb *= 1. + cover * ((fine - .72) * .95 + (coarse - .72) * .76);
+      `);
+  };
+}
+
+// Fine lattice across the whole central valley, with a coarser ring for the
+// surrounding ridges. Tiles share their edge vertices and normals.
+const innerCells = 640, outerCells = 112, innerStep = 5.25, outerStep = 15;
 const gridSize = innerCells + 2 * outerCells + 1;
 const innerX = -1680, innerZ = -1740;
 const terrainGrid = { positions: null, colors: null, normals: null };
@@ -739,18 +854,19 @@ function gridInterval(coordinate, origin) {
 function ground() {
   const positions = new Float32Array(gridSize ** 2 * 3);
   const colors = new Float32Array(positions.length), normals = new Float32Array(positions.length);
-  const green = new T.Color('#708947'), lime = new T.Color('#98aa5b');
-  const pine = new T.Color('#465e44'), meadow = new T.Color('#8a9d57');
-  const stone = new T.Color('#787d74'), bank = new T.Color('#93866b');
-  const snow = new T.Color('#e6eef1'), shade = new T.Color('#a9c5d8');
-  const straw = new T.Color('#c0ae64'), heather = new T.Color('#907c69');
-  const bedrock = new T.Color('#676c6b'), sandstone = new T.Color('#aa9780');
+  const biomes = new Float32Array(positions.length);
+  const green = new T.Color('#6c8641'), lime = new T.Color('#97a958');
+  const pine = new T.Color('#3f5740'), meadow = new T.Color('#8b9c52');
+  const stone = new T.Color('#7b8077'), bank = new T.Color('#988b6e');
+  const snow = new T.Color('#eef4f7'), shade = new T.Color('#a7c3d6');
+  const straw = new T.Color('#c4ae65'), heather = new T.Color('#97826d');
+  const bedrock = new T.Color('#646b6a'), sandstone = new T.Color('#b09a80');
   const color = new T.Color(), rock = new T.Color(), frost = new T.Color();
   for (let j = 0; j < gridSize; j++) {
     for (let i = 0; i < gridSize; i++) {
       const a = i - outerCells, b = j - outerCells;
-      const x = gridCoordinate(i, innerX) + (hash(a, b) - .5) * 2.8;
-      const z = gridCoordinate(j, innerZ) + (hash(b, a + 21) - .5) * 2.8;
+      const x = gridCoordinate(i, innerX) + (hash(a, b) - .5) * 3.3;
+      const z = gridCoordinate(j, innerZ) + (hash(b, a + 21) - .5) * 3.3;
       const y = heightAt(x, z);
       positions.set([x, y, z], (j * gridSize + i) * 3);
     }
@@ -771,10 +887,10 @@ function ground() {
       const seam = noise((x + y) / 41, (z - y) / 58);
       const fracture = noise(x / 15, z / 19);
       const coastal = 1 - smooth(coastDistance(x, z), 30, 65);
-      const exposed = Math.max(smooth(1 - up + .09 * fracture, .15, .36), coastal, smooth(y, 325, 620) * .78);
+      const exposed = Math.max(smooth(1 - up + .1 * (fracture - .35), .12, .33), coastal, smooth(y, 255, 570) * .86);
       const layer = .5 + .5 * Math.sin(y * .27 + z * .024 + seam * 5);
       rock.copy(bedrock).lerp(sandstone, mix(seam, layer, coastal) * .77).multiplyScalar(.78 + fracture * .37);
-      const snowline = 566 + 103 * noise(x / 123 + 8, z / 121) + 60 * (1 - up);
+      const snowline = 528 + 104 * noise(x / 123 + 8, z / 121) + 62 * (1 - up);
       const snowCover = smooth(y, snowline - 34, snowline + 85) * smooth(up, .44, .74);
       frost.copy(shade).lerp(snow, .55 + .45 * patches);
       color.copy(green).lerp(lime, smooth(patches, 0.26, 0.8))
@@ -785,14 +901,17 @@ function ground() {
         .lerp(stone, smooth(y + noise(x / 28, z / 28) * 40, 137, 232) * 0.86)
         .lerp(bank, hasRiver(z) ? 1 - smooth(Math.abs(x - riverX(z)), riverWidth(z) * .77, riverWidth(z) * 1.35) : 0)
         .lerp(rock, exposed).lerp(frost, snowCover)
-        .multiplyScalar(.95 + hash(i, j + 57) * .10);
+        .multiplyScalar(.9 + hash(i, j + 57) * .08 + patches * .08);
+      biomes[p] = clamp(exposed * (1 - snowCover), 0, 1);
+      biomes[p + 1] = clamp(snowCover, 0, 1);
+      biomes[p + 2] = smooth(y, 88, 290) * (1 - exposed) * (1 - snowCover);
       color.toArray(colors, p);
     }
   }
   Object.assign(terrainGrid, { positions, colors, normals });
-  const surface = material('#ffffff', { vertexColors: true });
-  applyMeadowTexture(surface, false);
-  const tileCells = 56, tileSize = tileCells + 1;
+  const surface = material('#ffffff', { vertexColors: true, roughness: .97 });
+  applyGroundTexture(surface);
+  const tileCells = 72, tileSize = tileCells + 1;
   const indices = [];
   for (let j = 0; j < tileCells; j++) {
     for (let i = 0; i < tileCells; i++) {
@@ -805,7 +924,7 @@ function ground() {
     for (let i = 0; i < gridSize - 1; i += tileCells) {
       const geometry = new T.BufferGeometry();
       geometry.setIndex(index);
-      for (const [name, data] of [['position', positions], ['color', colors], ['normal', normals]]) {
+      for (const [name, data] of [['position', positions], ['color', colors], ['normal', normals], ['aBiome', biomes]]) {
         const tile = new Float32Array(tileSize ** 2 * 3);
         for (let row = 0; row < tileSize; row++) {
           const start = ((j + row) * gridSize + i) * 3;
@@ -1215,7 +1334,8 @@ function addRockFormations() {
       rock(x, groundHeight(x, z) + .13 + level * .34, z, .59, .25, .47, '#998f79');
     }
   }
-  const surface = material('#ffffff', { flatShading: true });
+  const surface = material('#ffffff', { flatShading: true, normalMap: terrainMaps.rockN,
+    normalScale: new T.Vector2(1.15, 1.15), roughness: .97 });
   for (let variant = 0; variant < 7; variant++) {
     const geometry = variant % 2 ? new T.IcosahedronGeometry(1, 1) : new T.DodecahedronGeometry(1);
     const vertices = geometry.attributes.position;
@@ -1232,6 +1352,117 @@ function addRockFormations() {
     }
     scene.add(stones);
   }
+}
+
+function rockVariant(mesh) {
+  const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox, size = box.getSize(V());
+  geometry.translate(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2);
+  geometry.computeBoundingSphere();
+  return { geometry, material: mesh.material, size };
+}
+
+// Scatter boulders and rock slabs away from roads, yards, water and pastures.
+function scatterRocks(variants, count, seed, options) {
+  const buckets = variants.map(() => []);
+  const sample = new Float32Array(7), placed = [];
+  let total = 0;
+  for (let attempt = 0; attempt < count * 140 && total < count; attempt++) {
+    const band = hash(attempt * 3 + 29 + seed, seed + 11);
+    const r1 = hash(attempt * 7 + seed, 131), r2 = hash(seed + 53, attempt * 5 + 17);
+    let x, z;
+    if (band < .5) { x = mix(-780, 800, r1); z = mix(-880, 820, r2); }
+    else if (band < .84) { x = mix(-1420, 1420, r1); z = mix(-1350, 1450, r2); }
+    else { x = mix(-2350, 2350, r1); z = mix(-2400, 2150, r2); }
+    const y = groundHeight(x, z, sample);
+    if (y < 2.5 || y > options.maxY) continue;
+    if (sample[6] < options.minSlope || sample[6] > options.maxSlope) continue;
+    const variant = Math.floor(hash(attempt * 11 + 7, seed + 3) * variants.length) % variants.length;
+    const scale = mix(options.minScale, options.maxScale, hash(attempt * 13, seed + 7) ** 1.5);
+    const spread = options.spread ? mix(options.spread[0], options.spread[1], hash(attempt + 31, seed + 67)) : 1;
+    const span = Math.max(variants[variant].size.x, variants[variant].size.z);
+    const radius = options.barrier * span * scale * spread;
+    // Keep the whole rock footprint, not only its centre, away from roads and buildings.
+    if (nearestRoad(x, z, options.roadGap + radius)) continue;
+    if (occupied(x, z, options.margin + radius) || isClearing(x, z) || Math.hypot(x - lodge.x, z - lodge.z) < 22 + radius) continue;
+    if (Math.hypot(x - lighthouse.x, z - lighthouse.z) < 26 + radius) continue;
+    if (Number.isFinite(waterHeight(x, z)) || (hasRiver(z) && Math.abs(x - riverX(z)) < options.riverGap + radius)) continue;
+    if (placed.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < (p.r + options.spacing) ** 2)) continue;
+    const object = new T.Object3D();
+    let normal = null, yaw = 0;
+    if (options.alignSlope) {
+      normal = V(sample[3], sample[4], sample[5]).normalize();
+      yaw = (hash(attempt + 3, seed + 61) - .5) * options.yaw;
+    }
+    object.position.set(x, y - options.sink * scale, z);
+    object.scale.set(scale * spread, scale, scale);
+    if (normal) {
+      const forward = V(sample[3], 0, sample[5]);
+      if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1);
+      forward.normalize().applyAxisAngle(normal, yaw);
+      const right = V().crossVectors(normal, forward).normalize();
+      const basis = new T.Matrix4().makeBasis(right, normal, forward);
+      const tilt = new T.Quaternion().setFromRotationMatrix(basis);
+      tilt.multiply(new T.Quaternion().setFromAxisAngle(V(1, 0, 0), options.lean + (hash(attempt + 5, seed + 71) - .5) * .14));
+      object.quaternion.copy(tilt);
+    } else {
+      object.rotation.set((hash(attempt + 9, seed + 155) - .5) * options.tilt,
+        hash(attempt + 71, seed + 19) * Math.PI * 2, (hash(attempt + 41, seed + 157) - .5) * options.tilt);
+    }
+    object.updateMatrix();
+    buckets[variant].push(object.matrix);
+    placed.push({ x, z, r: radius });
+    if (radius > .45) barriers.push({ x, z, r: radius * .86 });
+    total++;
+  }
+  return { buckets, total };
+}
+
+async function addRockModels() {
+  const loadSet = async name => {
+    const gltf = await loader.loadAsync(assetUrl(name));
+    gltf.scene.updateMatrixWorld(true);
+    const variants = [];
+    gltf.scene.traverse(part => { if (part.isMesh) variants.push(rockVariant(part)); });
+    return variants;
+  };
+  const [bouldersA, bouldersB, cliffA, cliffB] = await Promise.all([
+    loadSet('rocks-boulders-a.glb'), loadSet('rocks-boulders-b.glb'),
+    loadSet('rocks-cliff-a.glb'), loadSet('rocks-cliff-b.glb')
+  ]);
+  const boulders = [...bouldersA, ...bouldersB];
+  const boulderBatches = scatterRocks(boulders, 152, 411, {
+    minSlope: 0, maxSlope: .8, maxY: 430, roadGap: 7.9, margin: 3, riverGap: 15,
+    minScale: .55, maxScale: 2.5, spread: [.82, 1.32], sink: .2, tilt: .3, barrier: .62, spacing: 5.8
+  });
+  const cliffs = [...cliffA, ...cliffB];
+  const cliffBatches = scatterRocks(cliffs, 28, 977, {
+    minSlope: .42, maxSlope: 1.32, maxY: 470, roadGap: 15, margin: 4, riverGap: 20,
+    minScale: 1.05, maxScale: 2.7, sink: .42, alignSlope: true, yaw: 1.2, lean: .2, barrier: .55, spacing: 15
+  });
+  let placed = 0;
+  const addBatches = (variants, batches) => {
+    variants.forEach((variant, index) => {
+      const matrices = batches.buckets[index];
+      if (!matrices.length) return;
+      const finish = variant.material;
+      for (const key of ['map', 'normalMap', 'roughnessMap']) {
+        const texture = finish[key];
+        if (texture) { texture.anisotropy = 8; texture.wrapS = texture.wrapT = T.RepeatWrapping; }
+      }
+      const batch = new T.InstancedMesh(variant.geometry, finish, matrices.length);
+      matrices.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
+      batch.castShadow = true;
+      batch.receiveShadow = true;
+      batch.computeBoundingSphere();
+      scene.add(batch);
+      placed += matrices.length;
+    });
+  };
+  addBatches(boulders, boulderBatches);
+  addBatches(cliffs, cliffBatches);
+  return placed;
 }
 
 function makeRiver() {
@@ -1397,17 +1628,39 @@ function makeSky() {
         return mix(mix(hash21(i), hash21(i + vec2(1.,0.)), f.x),
           mix(hash21(i + vec2(0.,1.)), hash21(i + vec2(1.,1.)), f.x), f.y);
       }
+      float cloudNoise(vec2 p) {
+        float sum = 0., amp = .55;
+        for (int i = 0; i < 5; i++) {
+          sum += amp * grain(p);
+          p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(11.3, 7.1);
+          amp *= .5;
+        }
+        return sum;
+      }
       void main() {
         vec3 d = normalize(skyDirection);
-        vec3 blue = mix(haze, vec3(.105,.32,.49), smoothstep(-.05,.72,d.y));
-        vec3 sun = normalize(vec3(-.72,.38,-.58));
-        float glow = pow(max(0., dot(sun,d)), 9.);
-        blue += glow * vec3(.24,.14,.075);
-        vec2 p = d.xz / max(.08, d.y + .09) * 4.8 + vec2(.014,.004) * time;
-        float cloud = .57 * grain(p) + .28 * grain(p * 2.03) + .15 * grain(p * 4.15);
-        float cover = smoothstep(.57,.74,cloud) * smoothstep(.045,.15,d.y);
-        vec3 cloudLight = mix(vec3(.58,.68,.78), vec3(1.,.96,.89), smoothstep(.5,.8,cloud));
-        gl_FragColor = vec4(mix(blue, cloudLight, cover * .84), 1.);
+        vec3 sunDir = normalize(vec3(-.78, .42, .17));
+        float sunAmount = max(0., dot(d, sunDir));
+        vec3 horizon = mix(haze, vec3(.82, .84, .8), .24 * pow(sunAmount, 2.));
+        vec3 zenith = vec3(.06, .235, .49);
+        vec3 sky = mix(horizon, zenith, pow(smoothstep(-.02, .74, d.y), .68));
+        sky += vec3(.3, .18, .085) * pow(sunAmount, 12.) * (1. - smoothstep(.25, .65, d.y));
+        sky += vec3(.16, .1, .05) * pow(sunAmount, 5.) * (1. - smoothstep(.2, .6, d.y));
+        float disc = smoothstep(.99925, .99965, sunAmount);
+        sky += vec3(1.2, .86, .52) * disc * 1.6;
+        vec2 cp = d.xz / max(.075, d.y + .11);
+        float drift = time * .006;
+        vec2 warp = vec2(grain(cp * 1.1 + vec2(2.1 + drift, .7)), grain(cp * 1.1 + vec2(7.3, 1.9 - drift * 2.)));
+        float high = cloudNoise(cp * 1.75 + warp * .85 + vec2(.6 + drift * 1.8, .2));
+        float low = cloudNoise(cp * 3.4 + warp * 1.15 + vec2(-.4 - drift * 2.8, 1.3));
+        float clouds = smoothstep(.54, .66, high * .64 + low * .36) * smoothstep(.02, .16, d.y);
+        float shade = smoothstep(.55, .68, high * .78 + low * .22);
+        float rim = pow(sunAmount, 4.);
+        vec3 cloudColor = mix(vec3(.6, .68, .79), vec3(1.03, .98, .92), clamp(shade + rim * .4, 0., 1.));
+        cloudColor = mix(cloudColor, vec3(.74, .79, .85), .22 * (1. - smoothstep(.06, .32, d.y)));
+        vec3 color = mix(sky, cloudColor, clouds * .9);
+        color = mix(color, haze, (1. - smoothstep(-.035, .07, d.y)) * .82);
+        gl_FragColor = vec4(color, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -1558,11 +1811,11 @@ function prepareGrass(prototype) {
   bladeGeometry = part.geometry.clone().applyMatrix4(part.matrixWorld);
   bladeMaterial = part.material;
   bladeMaterial.vertexColors = false;
-  applyMeadowTexture(bladeMaterial, true);
+  applyMeadowTexture(bladeMaterial);
 }
 
 function grassTile(left, top) {
-  const count = 26;
+  const count = 30;
   const geometry = new T.BufferGeometry();
   geometry.setIndex(bladeGeometry.index);
   for (const [name, attribute] of Object.entries(bladeGeometry.attributes)) geometry.setAttribute(name, attribute);
@@ -1581,8 +1834,8 @@ function grassTile(left, top) {
       if (occupied(x,z) || Math.hypot(x - lodge.x, z - lodge.z) < 8 || sample[4] < .67 || y < waterline + .25 || y > 275) continue;
       const road = nearestRoad(x, z, 7);
       if (road && road.distance < road.width * (road.dirt ? .43 : .5) + (road.dirt ? 0 : 1.2)) continue;
-      const width = .84 + hash(a + 11, b) * .42;
-      const height = (.63 + hash(a, b + 51) * .55) * (.72 + meadowDensity(x, z) * .5);
+      const width = .93 + hash(a + 11, b) * .46;
+      const height = (.72 + hash(a, b + 51) * .62) * (.72 + meadowDensity(x, z) * .5);
       plant.position.set(x, y - .075, z);
       plant.rotation.y = hash(a + 9, b - 21) * Math.PI * 2;
       plant.scale.set(width, height, width);
@@ -1703,7 +1956,7 @@ function plantPositions() {
       if (x > -111 && x < -34 && Math.abs(z - (92 + (x + 100) * .74)) < 14) continue;
       const height = groundHeight(x, z, slopeSample);
       const slope = slopeSample[6];
-      if (height > 188 || slope > .49 || random() < smooth(slope, .29, .49)) continue;
+      if (height > 188 || slope > .62 || random() < smooth(slope, .36, .62) * .85) continue;
       const young = random() < .32 * (1 - density) + .08;
       const scale = young ? mix(.26, .57, random()) : mix(.74, 1.46, random());
       const broadleaf = height < 85 && noise(x / 47 + 7, z / 38) + random() * .25 > .79;
@@ -1723,7 +1976,7 @@ function plantPositions() {
       const slope = slopeSample[6], variation = hash(row + 5, col);
       const angle = hash(row, col + 11) * Math.PI * 2;
       if (y < Math.max(1, waterHeight(x, z) + .4) || y > 590 || slope > .91) continue;
-      if (chance > density * .92 * (1 - smooth(y, 345, 525)) || slope > .53) {
+      if (chance > density * .92 * (1 - smooth(y, 345, 525)) || slope > .66) {
         if (slope > .4 || y > 395) {
           if (variation < .15) addWoodlandPlant('fab-rock-1', transform(x, y - .55, z, .45 + variation * 5, angle));
         } else if (variation < .32) {
@@ -1793,24 +2046,25 @@ function plantPositions() {
 
 function addWildflowers() {
   const blossoms = [], shades = [];
-  const palette = ['#fff0c1', '#ffbc30', '#aaa0ec', '#fdfbf4'];
+  const palette = ['#fff2c6', '#ffc43a', '#b7a4ef', '#fffaf0', '#ff9fb6', '#f0644f', '#8fb3ff'];
   const sample = new Float32Array(7);
-  for (let patch = 0; patch < 240; patch++) {
-    const cx = mix(-198, 180, random()), cz = mix(-95, 280, random());
+  for (let patch = 0; patch < 390; patch++) {
+    const cx = mix(-230, 220, random()), cz = mix(-130, 330, random());
     if (forestDensity(cx, cz) > .42) continue;
-    for (let i = 0; i < 65; i++) {
-      const x = cx + (random() + random() - 1) * 11;
-      const z = cz + (random() + random() - 1) * 6;
-      if (Math.abs(x - riverX(z)) < 15 || nearestRoad(x, z, 6.6) || Math.hypot(x - lodge.x, z - lodge.z) < 9) continue;
+    const tint = new T.Color(palette[patch % palette.length]);
+    for (let i = 0; i < 98; i++) {
+      const x = cx + (random() + random() - 1) * 12;
+      const z = cz + (random() + random() - 1) * 6.5;
+      if (Math.abs(x - riverX(z)) < 15 || nearestRoad(x, z, 6.2) || Math.hypot(x - lodge.x, z - lodge.z) < 9) continue;
       const y = groundHeight(x, z, sample);
-      if (sample[6] > .45 || y < riverY(z) + .35) continue;
-      const height = mix(.36, .78, random());
+      if (sample[6] > .46 || y < riverY(z) + .35) continue;
+      const height = mix(.42, .95, random());
       blossoms.push(transform(x, y, z, height, random() * 6.28));
-      shades.push(new T.Color(palette[patch % palette.length]));
+      shades.push(tint);
     }
   }
-  const stem = new T.CylinderGeometry(.017, .024, 1, 3).translate(0, .5, 0);
-  const bloom = new T.IcosahedronGeometry(.16, 0).scale(1, .6, 1).translate(0, 1, 0);
+  const stem = new T.CylinderGeometry(.017, .026, 1, 3).translate(0, .5, 0);
+  const bloom = new T.IcosahedronGeometry(.2, 0).scale(1, .55, 1).translate(0, 1, 0);
   const stems = new T.InstancedMesh(stem, material('#64813c'), blossoms.length);
   const petals = new T.InstancedMesh(bloom, new T.MeshBasicMaterial(), blossoms.length);
   blossoms.forEach((matrix, i) => {
@@ -2232,8 +2486,9 @@ async function start() {
   controls();
   const assets = await Promise.allSettled([addMountains(), makeNature(), addRoadside(), buildVillage(),
     createScenery({scene,loader,assetUrl,pastures,lighthouse,lake,riverX,riverY,riverBank,coastX,groundHeight,nearestRoad,
-      waterHeight,barriers,hash,roads})]);
+      waterHeight,barriers,hash,roads}), addRockModels()]);
   const animateScenery = assets[4].value;
+  viewport.dataset.rockModels = String(assets[5].value ?? 0);
   viewport.dataset.scenery = assets[4].status;
   viewport.dataset.pastures = String(pastures.length);
   scene.traverse(object => {
