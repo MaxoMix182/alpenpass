@@ -3,7 +3,8 @@ const audio=createAudio();
 import {createDriver} from './drive.js';
 import { buildPassApproach, buildRegionalLandmarks, createScenery } from './scenery.js';
 import { createPopulation } from './population.js';
-let driver;
+import { createRaces, makeRace } from './races.js';
+let driver, races;
 const treeMatrices=[], barriers=[{x:150,z:835,r:1.55}];
 import * as T from 'three';
 import { GLTFLoader } from './vendor/three/examples/jsm/loaders/GLTFLoader.js';
@@ -15,8 +16,8 @@ const status = document.querySelector('#status');
 const compact = window.matchMedia('(pointer: coarse)').matches
   || (navigator.deviceMemory ?? 8) <= 4;
 const scene = new T.Scene();
-const haze = new T.Color('#b5cdd1');
-const fogDensity = compact ? .00064 : .00043;
+const haze = new T.Color('#b1c7d7');
+const fogDensity = compact ? .00058 : .00040;
 scene.fog = new T.FogExp2(haze, fogDensity);
 const camera = new T.PerspectiveCamera(54, 1, 0.55, 8800);
 const loader = new GLTFLoader();
@@ -201,6 +202,7 @@ const lanes=[northLane,southLane,
   villageLane([[117,882],[123,897],[145,907],[151,923]])];
 const roads = [pass, gravel, east, west, ridgeRoad, forestRoad, ...lanes, ...newRoads];
 const dirtRoads = new Set([gravel, west, forestRoad, ...outerDirt]);
+
 const riverStart = -2940, riverEnd = 1770;
 const hasRiver = z => z >= riverStart && z <= riverEnd;
 const lake = { x: -40, z: 1835, width: 260, length: 270, y: -9.1 };
@@ -266,10 +268,10 @@ const roadBin = (x, z) => x * 2048 + z;
 for (const road of roads) {
   for (let i = 1; i < road.points.length; i++) {
     const a = road.points[i - 1], b = road.points[i];
-    const bridge = (road === gravel && (a.x + b.x) / 2 < 9 && (a.x + b.x) / 2 > -52)
+    const bridge = ((road === gravel && (a.x + b.x) / 2 < 9 && (a.x + b.x) / 2 > -52)
       || (road === west && Math.abs(a.x - riverX(847)) < 29)
-      || onNorthViaduct(road, a);
-    const segment = { a, b, bridge, dirt:dirtRoads.has(road)||lanes.includes(road), width: road.width,
+      || onNorthViaduct(road, a));
+    const segment = { a, b, road, bridge, dirt:dirtRoads.has(road)||lanes.includes(road), width: road.width,
       outer: newRoads.includes(road), surfaceGrip: road.surfaceGrip };
     const id = roadBin(Math.floor(a.x / binSize), Math.floor(a.z / binSize));
     if (!roadBins.has(id)) roadBins.set(id, []);
@@ -277,14 +279,14 @@ for (const road of roads) {
   }
 }
 
-function nearestRoad(x, z, maxDistance = 36, includeBridge = true) {
+function nearestRoad(x, z, maxDistance = 36, includeBridge = true, onlyRoad) {
   let best = null, closest = maxDistance ** 2;
   const bx = Math.floor(x / binSize), bz = Math.floor(z / binSize);
   const radius = Math.ceil(maxDistance / binSize);
   for (let dx = -radius; dx <= radius; dx++) {
     for (let dz = -radius; dz <= radius; dz++) {
       for (const segment of roadBins.get(roadBin(bx + dx, bz + dz)) ?? []) {
-        if (segment.bridge && !includeBridge) continue;
+        if ((segment.bridge && !includeBridge) || (onlyRoad && segment.road!==onlyRoad)) continue;
         const { a, b } = segment, sx = b.x - a.x, sz = b.z - a.z;
         const t = clamp(((x - a.x) * sx + (z - a.z) * sz) / (sx * sx + sz * sz), 0, 1);
         const distance = (x - mix(a.x, b.x, t)) ** 2 + (z - mix(a.z, b.z, t)) ** 2;
@@ -849,6 +851,10 @@ function applyGroundTexture(surface) {
         float fineM = texture2D(meadowMap, top / 5.3).r;
         float coarseM = texture2D(meadowMap, mat2(.8, .6, -.6, .8) * top / 27.).r;
         diffuseColor.rgb *= 1. + cover * ((fineM - .72) * .5 + (coarseM - .72) * .45);
+        // Wide tonal changes on hillsides, using the existing ground samples.
+        float banks = smoothstep(.29,.64,macro*.62 + warmth*.38);
+        vec3 meadowTint = mix(vec3(.79,.88,.93),vec3(1.13,1.08,.91),banks);
+        diffuseColor.rgb *= mix(vec3(1.),meadowTint,grassW * .65);
       `)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         {
@@ -918,6 +924,7 @@ const innerCells = 640, outerCells = 112, innerStep = 5.25, outerStep = 15;
 const gridSize = innerCells + 2 * outerCells + 1;
 const innerX = -1680, innerZ = -1740;
 const terrainGrid = { positions: null, colors: null, normals: null };
+const terrainTiles = [];
 function gridCoordinate(index, origin) {
   const i = index - outerCells;
   const inner = clamp(i, 0, innerCells);
@@ -1006,6 +1013,27 @@ function ground() {
     }
   }
   const index = new T.Uint16BufferAttribute(indices, 1);
+  const reduced = [];
+  if(compact){
+    for(let j=0;j<tileCells;j+=2)for(let i=0;i<tileCells;i+=2){
+      const a=j*tileSize+i, b=a+tileSize*2, center=a+tileSize+1;
+      if(i>0&&j>0&&i<tileCells-2&&j<tileCells-2){
+        reduced.push(a,b,a+2,a+2,b,b+2);
+      }else{
+        // Keep all edge vertices so adjacent high-detail tiles join without gaps.
+        const rim=[a];
+        if(i===0)rim.push(a+tileSize);
+        rim.push(b);
+        if(j===tileCells-2)rim.push(b+1);
+        rim.push(b+2);
+        if(i===tileCells-2)rim.push(a+tileSize+2);
+        rim.push(a+2);
+        if(j===0)rim.push(a+1);
+        for(let k=0;k<rim.length;k++)reduced.push(rim[k],rim[(k+1)%rim.length],center);
+      }
+    }
+  }
+  const farIndex = compact ? new T.Uint16BufferAttribute(reduced,1) : null;
   for (let j = 0; j < gridSize - 1; j += tileCells) {
     for (let i = 0; i < gridSize - 1; i += tileCells) {
       const geometry = new T.BufferGeometry();
@@ -1019,8 +1047,22 @@ function ground() {
         }
         geometry.setAttribute(name, new T.BufferAttribute(tile, 3));
       }
-      scene.add(new T.Mesh(geometry, surface));
+      const mesh=new T.Mesh(geometry,surface);
+      if(compact){
+        geometry.computeBoundingSphere();
+        terrainTiles.push({mesh,index,farIndex,bounds:geometry.boundingSphere});
+      }
+      scene.add(mesh);
     }
+  }
+}
+
+function updateTerrainDetail() {
+  for(const {mesh,index,farIndex,bounds} of terrainTiles){
+    const distance=Math.hypot(camera.position.x-bounds.center.x,camera.position.z-bounds.center.z)-bounds.radius;
+    mesh.visible=distance<3450;
+    const target=distance>290?farIndex:index;
+    if(mesh.geometry.index!==target)mesh.geometry.setIndex(target);
   }
 }
 
@@ -1097,17 +1139,21 @@ function indexSurface(object){
     }
   }
 }
-function pavement(x,z,fallback){
+function pavement(x,z,fallback,reference=fallback){
   const faces=roadFaces.get(Math.floor(x/4)*2048+Math.floor(z/4));
-  let h=-Infinity;
+  let h=fallback,closest=Infinity;
   if(faces)for(const {pos:p,a,b,c} of faces){
     const dx=x-p[a],dz=z-p[a+2],bx=p[b]-p[a],bz=p[b+2]-p[a+2],cx=p[c]-p[a],cz=p[c+2]-p[a+2];
     const det=bx*cz-bz*cx;
     if(Math.abs(det)<1e-8)continue;
     const u=(dx*cz-dz*cx)/det,v=(dz*bx-dx*bz)/det;
-    if(u>=0&&v>=0&&u+v<=1)h=Math.max(h,p[a+1]*(1-u-v)+p[b+1]*u+p[c+1]*v);
+    if(u>=0&&v>=0&&u+v<=1){
+      const height=p[a+1]*(1-u-v)+p[b+1]*u+p[c+1]*v;
+      const delta=Math.abs(height-reference);
+      if(delta<closest){h=height;closest=delta;}
+    }
   }
-  return Number.isFinite(h)?h:fallback;
+  return h;
 }
 
 function makeTracks() {
@@ -1720,7 +1766,7 @@ function makeSky() {
       }
       float cloudNoise(vec2 p) {
         float sum = 0., amp = .55;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < ${compact ? 3 : 5}; i++) {
           sum += amp * grain(p);
           p = mat2(1.6, 1.2, -1.2, 1.6) * p + vec2(11.3, 7.1);
           amp *= .5;
@@ -1732,7 +1778,7 @@ function makeSky() {
         vec3 sunDir = normalize(vec3(-.78, .42, .17));
         float sunAmount = max(0., dot(d, sunDir));
         vec3 horizon = mix(haze, vec3(.82, .84, .8), .24 * pow(sunAmount, 2.));
-        vec3 zenith = vec3(.06, .235, .49);
+        vec3 zenith = vec3(.027, .137, .36);
         vec3 sky = mix(horizon, zenith, pow(smoothstep(-.02, .74, d.y), .68));
         sky += vec3(.3, .18, .085) * pow(sunAmount, 12.) * (1. - smoothstep(.25, .65, d.y));
         sky += vec3(.16, .1, .05) * pow(sunAmount, 5.) * (1. - smoothstep(.2, .6, d.y));
@@ -1743,10 +1789,10 @@ function makeSky() {
         vec2 warp = vec2(grain(cp * 1.1 + vec2(2.1 + drift, .7)), grain(cp * 1.1 + vec2(7.3, 1.9 - drift * 2.)));
         float high = cloudNoise(cp * 1.75 + warp * .85 + vec2(.6 + drift * 1.8, .2));
         float low = cloudNoise(cp * 3.4 + warp * 1.15 + vec2(-.4 - drift * 2.8, 1.3));
-        float clouds = smoothstep(.54, .66, high * .64 + low * .36) * smoothstep(.02, .16, d.y);
+        float clouds = smoothstep(.46, .63, high * .64 + low * .36) * smoothstep(.01, .14, d.y);
         float shade = smoothstep(.55, .68, high * .78 + low * .22);
         float rim = pow(sunAmount, 4.);
-        vec3 cloudColor = mix(vec3(.6, .68, .79), vec3(1.03, .98, .92), clamp(shade + rim * .4, 0., 1.));
+        vec3 cloudColor = mix(vec3(.37, .47, .63), vec3(1.10, .95, .79), clamp(shade + rim * .47, 0., 1.));
         cloudColor = mix(cloudColor, vec3(.74, .79, .85), .22 * (1. - smoothstep(.06, .32, d.y)));
         vec3 color = mix(sky, cloudColor, clouds * .9);
         color = mix(color, haze, (1. - smoothstep(-.035, .07, d.y)) * .82);
@@ -1905,7 +1951,7 @@ function prepareGrass(prototype) {
 }
 
 function grassTile(left, top) {
-  const count = compact ? 12 : 30;
+  const count = compact ? 10 : 22;
   const geometry = new T.BufferGeometry();
   geometry.setIndex(bladeGeometry.index);
   for (const [name, attribute] of Object.entries(bladeGeometry.attributes)) geometry.setAttribute(name, attribute);
@@ -1944,18 +1990,22 @@ function grassTile(left, top) {
 function updateGrass() {
   if (!bladeGeometry) return;
   const active = new Set();
-  let total = 0;
+  let total = 0, budget = compact ? 1 : 3;
   const cx = Math.floor(camera.position.x / grassTileSize);
   const cz = Math.floor(camera.position.z / grassTileSize);
-  const cells = compact ? 3 : 6, distance = compact ? 47 : 103;
+  const cells = compact ? 2 : 4, distance = compact ? 40 : 72;
   for (let i = cx - cells; i <= cx + cells; i++) {
     for (let j = cz - cells; j <= cz + cells; j++) {
       const x = (i + .5) * grassTileSize, z = (j + .5) * grassTileSize;
       if (!inBounds(x, z)) continue;
       if (camera.position.distanceTo(V(x, groundHeight(x, z), z)) > distance) continue;
       const id = i + ',' + j;
+      if (!grassTiles.has(id)) {
+        if (budget <= 0) continue;
+        grassTiles.set(id, grassTile(i, j));
+        budget--;
+      }
       active.add(id);
-      if (!grassTiles.has(id)) grassTiles.set(id, grassTile(i, j));
       total += grassTiles.get(id).count;
     }
   }
@@ -2007,28 +2057,34 @@ function prepareWoodland() {
 }
 
 function updateWoodland() {
+  let budget = compact ? 1 : 2;
   for (const tile of woodland.values()) {
     const distance = Math.hypot(tile.x - camera.position.x, tile.z - camera.position.z);
-    const close = distance < (compact ? (tile.near ? 261 : 211) : (tile.near ? 421 : 365));
-    if (tile.far) {
-      tile.far.visible = !close && distance < (compact ? 2550 : 4100);
-      tile.far.castShadow = false;
-    }
+    let close = distance < (compact ? (tile.near ? 261 : 211) : (tile.near ? 421 : 365));
     if (close && !tile.near) {
-      tile.near = new T.Group();
-      for (const [name, group] of tile.plants) {
-        for (const {geometry, surface} of forestModels.get(name) ?? []) {
-          const batch = new T.InstancedMesh(geometry, surface, group.length);
-          group.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
-          batch.castShadow = batch.receiveShadow = true;
-          tile.near.add(batch);
+      // Build only a few new tree batches per update so driving stays smooth.
+      if (budget <= 0) close = false;
+      else {
+        budget--;
+        tile.near = new T.Group();
+        for (const [name, group] of tile.plants) {
+          for (const {geometry, surface} of forestModels.get(name) ?? []) {
+            const batch = new T.InstancedMesh(geometry, surface, group.length);
+            group.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
+            batch.castShadow = batch.receiveShadow = true;
+            tile.near.add(batch);
+          }
         }
+        scene.add(tile.near);
       }
-      scene.add(tile.near);
     } else if (!close && tile.near) {
       scene.remove(tile.near);
       for (const batch of tile.near.children) batch.dispose();
       tile.near = null;
+    }
+    if (tile.far) {
+      tile.far.visible = !close && distance < (compact ? 2550 : 4100);
+      tile.far.castShadow = false;
     }
   }
 }
@@ -2363,12 +2419,30 @@ async function addRoadside() {
     prop('dangerous_curve_sign', 2.85, bends, 'y'),
     prop('narrow_road_sign', 2.65, [roadside(gravel, atX(39), 1, 4.8)], 'y'),
 
-    prop('inflatable_start_arch', 10.1, [roadside(gravel,atX(91),1,0)]),
     prop('traffic_cone', 0.44, [roadside(gravel,atX(66),1,3.8),roadside(gravel,atX(66),-1,3.8)])
   ]);
 }
 
 const hut=plots[villageCount];
+const viaductSite = northRoad.points.reduce((best,p)=>Math.abs(p.x-riverX(p.z))<Math.abs(best.x-riverX(best.z))?p:best);
+const exploreSites = [
+  {id:'dorf',name:'Alpendorf',x:137,z:850,radius:55,text:'Kirche, Gasthöfe und Dorfplatz im Tal.'},
+  {id:'alm',name:'Berghütte',x:lodge.x,z:lodge.z,radius:38,text:'Die alte Alm über dem Wald.'},
+  {id:'leuchtturm',name:'Leuchtturm',x:lighthouse.x,z:lighthouse.z,radius:55,text:'Der Turm hoch über der Steilküste.'},
+  {id:'see',name:'Südsee',x:10,z:2150,radius:75,text:'Der See im Süden mit Badesteg und Segelbooten.'},
+  {id:'gipfel',name:'Schneemassiv',x:2050,z:-1790,radius:70,text:'Die höchste Kehre der Alpenstraße.'},
+  {id:'kueste',name:'Steilküste',x:coastFork[0],z:coastFork[2],radius:65,text:'Klippen, Meer und ein weiter Blick.'},
+  {id:'bruecke',name:'Holzbrücke',x:riverX(847),z:847,radius:40,text:'Die alte Brücke über den Bach.'},
+  {id:'viadukt',name:'Nordviadukt',x:viaductSite.x,z:viaductSite.z,radius:60,text:'Die Brücke hoch über dem Flusstal.'},
+  {id:'passhoehe',name:'Passhöhe',x:514,z:-615,radius:55,text:'Der höchste Punkt der Passstraße.'},
+  {id:'ruecken',name:'Bergrücken',x:335,z:411,radius:55,text:'Die Hochebene über dem Tal.'}
+];
+const discoveredSites = new Set();
+try {
+  const saved=JSON.parse(localStorage.getItem('alpenpass-discovered')||'[]');
+  const valid=new Set(exploreSites.map(site=>site.id));
+  if(Array.isArray(saved))for(const id of saved)if(valid.has(id))discoveredSites.add(id);
+}catch{}
 const presets = {
   dorf: { eye: V(215, 83, 949), target: V(137, 11, 852), spawn: V(180, 11, 850) },
   alm: { eye: V(hut.p.x-2,hut.y+7,hut.p.z+3),target: V(hut.x,hut.y+3,hut.z) },
@@ -2395,6 +2469,7 @@ const keys = new Map([
 ]);
 
 function chooseView(name) {
+  races?.cancel();
   driver?.stop();
   const view = presets[name];
   driver?.setDestination(view.spawn ?? view.target);
@@ -2417,6 +2492,19 @@ function orbit(theta, phi, scale = 1) {
 }
 
 function controls() {
+  const photo=document.getElementById('photoMode');
+  const photoLabel=photo.firstChild;
+  function togglePhoto() {
+    const active=document.body.classList.toggle('photo-view');
+    photo.setAttribute('aria-pressed',String(active));
+    photoLabel.textContent=active?'Ansicht einblenden ':'Fotoansicht ';
+    photo.blur();
+  }
+  photo.addEventListener('click',togglePhoto);
+  window.addEventListener('keydown',event=>{
+    if(event.code==='KeyH' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
+      !driver?.garage.open && !event.target.matches?.('input,textarea,[contenteditable="true"]'))togglePhoto();
+  });
   let drag = null;
   viewport.addEventListener('pointerdown', event => {
     if (event.button !== 0 || drag) return;
@@ -2467,7 +2555,7 @@ map.addEventListener('click', event => {
   const rect = map.getBoundingClientRect();
   const x = worldX((event.clientX - rect.left) * map.width / rect.width);
   const z = worldZ((event.clientY - rect.top) * map.height / rect.height);
-  if(driver?.active){driver.jump(x,z);return;}
+  if(driver?.active){if(!races?.active)driver.jump(x,z);return;}
   driver?.setDestination({x,z});
   nextLook.set(x, nearestRoad(x,z,9)?.y ?? groundHeight(x,z), z);
   nextEye.copy(nextLook).add(V(92,112,126));
@@ -2488,13 +2576,29 @@ function mapPath(points, color, width, dash = []) {
 }
 
 function prepareMap() {
-  for (let py = 0; py < map.height; py += 4) {
-    for (let px = 0; px < map.width; px += 4) {
-      const x = worldX(px), z = worldZ(py), y = heightAt(x, z, false);
-      const elevation = Math.floor(clamp(y, 0, 620) / 36) * 6;
-      mapPen.fillStyle = coastDistance(x,z) < 0 || lakeDistance(x,z) < 1 ? '#28566d'
-        : y > 640 ? '#cadce0' : `rgb(${37 + elevation},${68 + elevation},${56 + elevation})`;
-      mapPen.fillRect(px, py, 4, 4);
+  const step=4, columns=Math.ceil(map.width/step), rows=Math.ceil(map.height/step);
+  const heights=new Float32Array(columns*rows),waterMask=new Uint8Array(heights.length);
+  for(let row=0;row<rows;row++)for(let col=0;col<columns;col++){
+    const x=worldX(col*step),z=worldZ(row*step),i=row*columns+col;
+    heights[i]=heightAt(x,z,false);
+    waterMask[i]=coastDistance(x,z)<0 || lakeDistance(x,z)<1;
+  }
+  const height=(col,row)=>heights[clamp(row,0,rows-1)*columns+clamp(col,0,columns-1)];
+  for(let row=0;row<rows;row++){
+    for(let col=0;col<columns;col++){
+      const px=col*step,py=row*step,i=row*columns+col,y=heights[i];
+      const east=height(col+1,row),south=height(col,row+1);
+      const shade=clamp((east+south-2*y)*.47,-27,31);
+      const elevation=clamp(y/8,0,65);
+      if(waterMask[i])mapPen.fillStyle='#285161';
+      else if(y>630)mapPen.fillStyle=`rgb(${192+shade},${208+shade},${213+shade})`;
+      else mapPen.fillStyle=`rgb(${41+elevation+shade},${75+elevation*.75+shade},${61+elevation*.58+shade})`;
+      mapPen.fillRect(px,py,step,step);
+      if(waterMask[i])continue;
+      const contour=Math.floor(y/105);
+      mapPen.fillStyle='#e7e4c62e';
+      if(Math.floor(east/105)!==contour)mapPen.fillRect(px+step-1,py,1,step);
+      if(Math.floor(south/105)!==contour)mapPen.fillRect(px,py+step-1,step,1);
     }
   }
   const water = Array.from({ length: 1 + (riverEnd - riverStart) / 10 }, (_, i) => ({ z: riverStart + i * 10, x: riverX(riverStart + i * 10) }));
@@ -2522,6 +2626,25 @@ function prepareMap() {
 
 function drawMap() {
   pen.drawImage(mapLayer, 0, 0);
+  if(races?.route){
+    pen.beginPath();
+    for(const [i,p] of races.route.entries()){
+      if(i)pen.lineTo(mapX(p.x),mapY(p.z));
+      else pen.moveTo(mapX(p.x),mapY(p.z));
+    }
+    pen.strokeStyle='#ffbc63';pen.lineWidth=3.3;pen.stroke();
+    const gate=races.nextGate;
+    pen.beginPath();pen.arc(mapX(gate.x),mapY(gate.z),5,0,Math.PI*2);
+    pen.fillStyle='#ffefb6';pen.fill();
+    pen.strokeStyle='#57351d';pen.lineWidth=1.5;pen.stroke();
+  }
+  for (const site of exploreSites) {
+    const found=discoveredSites.has(site.id), r=found?6:4.5, sx=mapX(site.x), sy=mapY(site.z);
+    pen.save();pen.translate(sx,sy);pen.rotate(Math.PI/4);
+    pen.beginPath();pen.rect(-r,-r,r*2,r*2);
+    pen.fillStyle=found?'#ffd27a':'#102524';pen.globalAlpha=found?1:.72;pen.fill();
+    pen.lineWidth=1.5;pen.strokeStyle=found?'#5b3d12':'#fff3d4';pen.stroke();pen.restore();
+  }
   const x = clamp(mapX(driver?.active?driver.x:look.x), 8, map.width - 8);
   const y = clamp(mapY(driver?.active?driver.z:look.z), 8, map.height - 8);
   pen.beginPath();
@@ -2543,24 +2666,27 @@ async function start() {
   loader.setKTX2Loader(transcoder);
   viewport.dataset.graphics = compact ? 'compact' : 'full';
   renderer.toneMapping = T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.17;
+  renderer.toneMappingExposure = 1.11;
   viewport.appendChild(renderer.domElement);
+  let resolutionScale=1, frameEstimate=16.7, nextResolution=Infinity;
   const resize = () => {
     camera.aspect = viewport.clientWidth / Math.max(viewport.clientHeight, 1);
     camera.updateProjectionMatrix();
-    const pixelLimit = compact ? Math.sqrt(630000 / Math.max(1,viewport.clientWidth*viewport.clientHeight)) : 1.55;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,compact ? 1 : 1.55,pixelLimit));
-    renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
+    const area = Math.max(1, viewport.clientWidth * viewport.clientHeight);
+    // Phones get a 2.4 megapixel budget and up to 2.25x DPR; the adaptive loop lowers it if frames get slow.
+    const pixelLimit = compact ? Math.sqrt(2400000 / area) : 1.55;
+    const resolution=Math.min(window.devicePixelRatio||1,compact?2.25:1.55,pixelLimit)*resolutionScale;
+    renderer.setDrawingBufferSize(viewport.clientWidth,viewport.clientHeight,resolution);
   };
   window.addEventListener('resize', resize);
   resize();
-  scene.add(new T.HemisphereLight('#d9ecff', '#92845d', 1.32));
-  const sun = new T.DirectionalLight('#ffe0af', 3.15);
-  const sunlight = V(-520, 342, 115);
+  scene.add(new T.HemisphereLight('#d1e4ff', '#a28a69', 1.24));
+  const sun = new T.DirectionalLight('#ffd6a2', 3.22);
+  const sunlight = V(-580, 310, 126);
   sun.position.copy(sunlight);
   scene.add(sun.target);
   sun.castShadow = !compact;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.set(1536, 1536);
   Object.assign(sun.shadow.camera, { left: -540, right: 540, top: 410, bottom: -410, near: 1, far: 1400 });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = .32;
@@ -2604,15 +2730,8 @@ async function start() {
       return walkSample[6]<.38 && y>waterHeight(x,z)+.4;
     },
     circuits:[
-      {legs:[[pass],[east]], count:12, speed:14},
-      {legs:[[alpineRoad],[east,[925,-355],[1210,-206]]], count:8, speed:12},
-      {legs:[[southRoad],[east,[1050,672],[240,847]],[west,[240,847],[-642,869]]], count:12, speed:10},
-      {legs:[[coastRoad],[west,[-1040,194],[-1168,343]]], count:8, speed:13},
-      {legs:[[forestRoad],[west,[-823,555],[-367,-52]],[gravel,[-367,-52],[-76,132]]], count:6, speed:8},
-      {legs:[[northRoad],[alpineRoad,[1140,-2410]],[east,[925,-355],[240,847]],
-        [west,[240,847],[-1040,194]],[coastRoad,[-1040,194],[-2490,-1840]]], count:8, speed:12},
-      {legs:[[headland],[southRoad,[-2660,2590],[-642,869]],[west,[-642,869],[-1168,343]],
-        [coastRoad,[-1168,343],[-2850,250]]], count:7, speed:10}
+      {legs:[[alpineRoad],[east,[925,-355],[1210,-206]]], count:10, speed:12},
+      {legs:[[coastRoad],[west,[-1040,194],[-1168,343]]], count:8, speed:12}
     ],
     walkSites:[[137,824,5],[111,892,4],[178,806,4],[-107,100,3],[133,457,3],
       [-55,2110,4],[-3126,-554,3],[2070,-1806,3],[1020,-2697,3],[889,1720,2]],
@@ -2643,19 +2762,73 @@ async function start() {
   const outside = (x, z) => !inBounds(x, z) || coastDistance(x, z) < 34;
   driver=createDriver({guardrails,audio,camera,pavement,scene,roads,plots,lodge,trees:treeMatrices,barriers,
     population:population.blockers,groundHeight,nearestRoad,waterHeight,outside,eye:nextEye,look:nextLook,select:chooseView,renderer,loader});
+  races=createRaces(scene,driver,[
+    makeRace('pass-sprint','Pass-Sprint','Asphalt',pass,.14,.65,23),
+    makeRace('forest-rally','Forst-Rallye','Schotter',forestRoad,.04,.96,17),
+    makeRace('coastal-sprint','Klippen-Sprint','Asphalt',coastRoad,.12,.30,26)
+  ],pavement);
+  document.getElementById('raceOpen').disabled=false;
+  viewport.dataset.discoveries = String(discoveredSites.size);
+  const exploreCount = document.getElementById('exploreCount');
+  const exploreToast = document.getElementById('discoveryToast');
+  const discuss = (message, detail, long) => {
+    document.getElementById('discoveryName').textContent = message;
+    document.getElementById('discoveryText').textContent = detail;
+    exploreToast.hidden = false;
+    requestAnimationFrame(() => exploreToast.classList.add('show'));
+    clearTimeout(discuss.timer);
+    discuss.timer = setTimeout(() => {
+      exploreToast.classList.remove('show');
+      discuss.timer = setTimeout(() => { exploreToast.hidden = true; }, 360);
+    }, long ? 5200 : 4200);
+  };
+  const syncExplore = () => {
+    exploreCount.textContent = discoveredSites.size + ' / ' + exploreSites.length;
+    viewport.dataset.discoveries = String(discoveredSites.size);
+  };
+  syncExplore();
+  function checkDiscoveries() {
+    if (!driver.active) return;
+    for (const site of exploreSites) {
+      if (discoveredSites.has(site.id)) continue;
+      if ((driver.x - site.x) ** 2 + (driver.z - site.z) ** 2 > site.radius ** 2) continue;
+      discoveredSites.add(site.id);
+      try { localStorage.setItem('alpenpass-discovered', JSON.stringify([...discoveredSites])); } catch {}
+      syncExplore();
+      const complete = discoveredSites.size === exploreSites.length;
+      discuss(complete ? 'Alle Orte entdeckt: ' + site.name : 'Entdeckt: ' + site.name,
+        complete ? 'Du kennst jeden Winkel der Alpen.' : site.text, complete);
+      break;
+    }
+  }
   document.getElementById('drive').disabled=false;
   viewport.dataset.ready = 'true';
   status.hidden = true;
-  let previous = performance.now(), nextNature = -Infinity, nextMap = -Infinity, nextAudio = -Infinity;
+  let previous = performance.now(), nextNature = -Infinity, nextMap = -Infinity, nextAudio = -Infinity, nextExplore = -Infinity;
+  let natureX = Infinity, natureZ = Infinity;
+  nextResolution=previous+2800;
   const listenerRight = V(1,0,0), viewAhead = V();
   renderer.setAnimationLoop(time => {
-    if (compact && time-previous < 30) return;
-    const dt = Math.min(0.06, (time - previous) / 1000);
+    if (compact && time-previous < 15) return;
+    const frame = time-previous;
+    const dt = Math.min(0.06, frame / 1000);
     previous = time;
+    if(driver.garage.open){driver.garage.render();return;}
+    if(compact){
+      frameEstimate=mix(frameEstimate,Math.min(frame,120),.07);
+      if(time>=nextResolution){
+        const newScale=frameEstimate>34?Math.max(.65,resolutionScale-.1)
+          :frameEstimate<22?Math.min(1,resolutionScale+.07):resolutionScale;
+        if(newScale!==resolutionScale){resolutionScale=newScale; resize();}
+        nextResolution=time+(frameEstimate>34?1800:3800);
+      }
+    }
     waterTime.value = time / 1000;
-    population.update(waterTime.value,dt,driver);
+    population.update(waterTime.value,dt,driver,races.active);
     animateScenery?.(waterTime.value,population.blockers);
-    if(driver.active)driver.update(dt);
+    if(driver.active&&!races.locked)driver.update(dt);
+    if(!races.open)races.update(dt);
+    if(time>=nextExplore){checkDiscoveries();nextExplore=time+140;}
     const factor = driver.active?1:1-Math.exp(-dt*7);
     camera.position.lerp(nextEye, factor);
     look.lerp(nextLook, factor);
@@ -2674,11 +2847,16 @@ async function start() {
     }
     sky.position.copy(camera.position);
     if (time >= nextNature) {
-      updateWoodland();
-      updateGrass();
-      nextNature = time + (compact ? 140 : 45);
+      // Grass and forest tiles are expensive to rebuild, so only refresh them after the camera moved.
+      if (Math.hypot(camera.position.x - natureX, camera.position.z - natureZ) > 6) {
+        if(compact)updateTerrainDetail();
+        updateWoodland();
+        updateGrass();
+        natureX = camera.position.x; natureZ = camera.position.z;
+      }
+      nextNature = time + (compact ? 260 : 130);
     }
-    if (!compact && sun.target.position.distanceTo(nextLook) > 280) {
+    if (!compact && sun.target.position.distanceTo(nextLook) > 360) {
       sun.target.position.copy(nextLook);
       sun.position.copy(sunlight).add(nextLook);
       renderer.shadowMap.needsUpdate = true;
@@ -2686,7 +2864,7 @@ async function start() {
     renderer.render(scene, camera);
     if (time >= nextMap) {
       drawMap();
-      nextMap=time+(compact?86:25);
+      nextMap=time+(compact?220:140);
     }
   });
 }

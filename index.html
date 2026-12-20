@@ -16,11 +16,11 @@
     <div class="shade" aria-hidden="true"></div>
     <header>
       <a href="alpen-assets.html" class="sources">Asset-Quellen ↗</a>
-      <p class="eyebrow">3D-Landschaft</p>
+      <p class="eyebrow">Alpen · Küste · Pässe</p>
       <h1>Alpenpass</h1>
     </header>
     <section class="view-panel" aria-label="Kamerastandpunkt">
-      <button id="drive" disabled>▶ &nbsp; Losfahren</button>
+      <div class="start-actions"><button id="drive" disabled>▶ &nbsp; Losfahren</button><button id="carPick" type="button" disabled>Garage · S1</button><button id="raceOpen" type="button" disabled>Rennkalender</button></div>
       <div class="views">
         <button data-view="tal" aria-pressed="true">Talblick</button>
         <button data-view="pass" aria-pressed="false">Passstraße</button>
@@ -39,19 +39,49 @@
       <p class="help">Ziehen <span>·</span> Scrollen <span>·</span> Startort auf Karte wählen</p>
     </section>
     <section id="cockpit" aria-label="Fahrmodus">
-      <div class="actions"><button id="leave">← Landschaft</button><button id="viewMode">Cockpit · C</button><button id="recover">Zurücksetzen · R</button></div>
-      <div class="dial"><div id="surface"></div><strong id="speed">0</strong> km/h</div>
-      <div class="keys">WASD / Pfeile &nbsp; · &nbsp; Leertaste zum Driften &nbsp; · &nbsp; Karte für Ortswechsel</div>
-      <div class="pedals"><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button><span></span><button data-key="Space">P</button><button data-key="KeyS">▼</button><button data-key="KeyW">▲</button></div>
+      <div class="actions"><button id="leave">← Landschaft</button><button id="viewMode">Cockpit · C</button><button id="recover">Zurücksetzen · R</button><button id="carMode" type="button" title="Fahrzeug wechseln">Fahrzeug · V</button></div>
+      <div class="dial"><div id="surface"></div><div class="speed-row"><strong id="speed">0</strong><span>km/h</span><b id="gear"></b></div><div class="rev"><div id="rpm"></div></div></div>
+      <div id="skillChain" hidden></div>
+      <div id="rewindHud" hidden></div>
+      <section id="raceHud" aria-label="Rennfortschritt" hidden>
+        <div><strong id="raceTitle"></strong> <b id="raceClock"></b></div>
+        <p id="raceStatus"></p>
+        <button id="raceRetry" type="button" hidden>Erneut starten</button>
+        <button id="raceExit" type="button">Rennen verlassen</button>
+      </section>
+      <div class="keys">WASD / Pfeile · Leertaste driften · Z halten zum Rückspulen</div>
+      <div class="pedals"><button data-key="KeyA">◀</button><button data-key="KeyD">▶</button><span></span><button data-key="KeyZ" aria-label="Rückspulen">↶</button><button data-key="Space">P</button><button data-key="KeyS">▼</button><button data-key="KeyW">▲</button></div>
     </section>
-    <aside class="map" aria-label="Streckenkarte">
-      <canvas id="map" title="Startort wählen oder im Fahrmodus direkt zur nächsten Straße springen" width="374" height="330" aria-label="Karte mit Steilküste, Tal, Bergpass und Schotterstrecken"></canvas>
+    <dialog id="garage" aria-labelledby="garageTitle">
+      <div class="garage-header"><h2 id="garageTitle">Garage</h2><button id="garageClose" aria-label="Garage schließen">Schließen</button></div>
+      <canvas id="garageView" tabindex="0" aria-label="3D-Fahrzeugvorschau. Ziehen oder Pfeiltasten drücken zum Drehen."></canvas>
+      <nav class="garage-cars" aria-label="Fahrzeug auswählen">
+        <button data-garage-car="rally">Rallye S1</button>
+        <button data-garage-car="gt">BMW M4 GT3</button>
+        <button data-garage-car="formula">Red Bull RB22</button>
+      </nav>
+      <h3 id="garageName"></h3>
+      <p id="garageDescription"></p>
+      <button id="garageApply">Fahrzeug übernehmen</button>
+    </dialog>
+    <dialog id="raceMenu" aria-labelledby="raceMenuTitle">
+      <div class="garage-header"><h2 id="raceMenuTitle">Rennkalender</h2><button id="raceClose" type="button">Schließen</button></div>
+      <p>Fahre gegen ein Geisterauto und verbessere deine Bestzeit.</p>
+      <div id="raceList"></div>
+    </dialog>
+    <aside id="mapPanel" class="map" aria-label="Streckenkarte">
+      <div class="map-heading">Streckenkarte</div>
+      <canvas id="map" title="Startort auswählen" width="374" height="330" aria-label="Karte der Straßen und Entdeckungsorte"></canvas>
       <div class="legend">
         <span><i class="asphalt"></i> Asphalt</span>
         <span><i class="gravel"></i> Schotter</span>
         <span><i class="water"></i> Wasser</span>
+        <span><i class="discovery"></i> Orte</span>
       </div>
+      <div id="exploreHud" aria-live="polite"><strong>Entdeckungen</strong> <span id="exploreCount">0 / 10</span></div>
+      <div id="skillProfile"></div>
     </aside>
+    <button id="photoMode" type="button" aria-pressed="false" title="Fotoansicht · H">Fotoansicht <kbd>H</kbd></button>
     <section id="sound" aria-label="Audio">
       <button id="audioBtn" aria-controls="audioPanel" aria-expanded="false">♫ Audio</button>
       <div id="audioPanel" hidden>
@@ -64,6 +94,7 @@
         <button id="muteAudio">Stummschalten</button> <kbd>M</kbd>
       </div>
     </section>
+    <div id="discoveryToast" role="status" hidden><strong id="discoveryName"></strong><span id="discoveryText"></span></div>
     <p id="status" role="status">Die Landschaft wird geladen …</p>
     <noscript>Für die 3D-Landschaft muss JavaScript aktiviert sein.</noscript>
   </main>

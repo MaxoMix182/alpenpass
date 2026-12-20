@@ -7,7 +7,7 @@ const wheel = new T.CylinderGeometry(.34,.34,.23,12);
 const axleRotation = new T.Quaternion().setFromAxisAngle(point(0,0,1),Math.PI/2);
 const paintColors = ['#9e3732','#526976','#c7b8a0','#3d5753','#e5ded2','#c18b43'];
 
-function roadCar(color, type) {
+export function roadCar(color, type) {
   const car = assembly();
   const van=type===1, wagon=type===2, length=van?4.65:4.08, width=van?1.86:1.75;
   const glass='#293e48', trim='#292e31';
@@ -80,7 +80,7 @@ function laneCircuit(legList) {
   return {length,at};
 }
 
-function pedestrian(color, pack) {
+export function pedestrian(color, pack) {
   const skin='#c79570', boots='#463d35';
   const body=assembly();
   body.box(color,0,1.22,0,.41,.53,.27);
@@ -294,7 +294,8 @@ export function createPopulation({scene,camera,groundHeight,pavement,isWalkable,
       const position=point(0,0,0),heading=point(0,0,1);
       const distance=path.length*(i+.22)/count,sign=i%2 ? -1 : 1;
       path.at(distance,position,sign);
-      traffic.push({model,path,position,heading,distance,sign,speed:speed*.72,cruise:speed*(.85+(i%4)*.085),
+      traffic.push({model,path,position,heading,distance,sign,
+        speed:speed*.72,cruise:speed*(.85+(i%4)*.085),
         front:{r:1.06},back:{r:1.06}});
     }
   }
@@ -363,10 +364,12 @@ export function createPopulation({scene,camera,groundHeight,pavement,isWalkable,
       }
     }
   }
-  return {blockers,calls,traffic,counts:{traffic:traffic.length,walkers:walkers.length,birds:birds.length,...wildlife.counts},update(time,dt,driver) {
+  return {blockers,calls,traffic,counts:{traffic:traffic.length,walkers:walkers.length,birds:birds.length,...wildlife.counts},update(time,dt,driver,racing=false) {
     blockers.length=0;
     calls.length=0;
-    updateTraffic(dt,driver);
+    if(racing){
+      for(const car of traffic)car.model.visible=false;
+    }else updateTraffic(dt,driver);
     for(const person of walkers) {
       const {model,start,end,phase,blocker}=person;
       model.visible=Math.hypot(start.x-camera.position.x,start.z-camera.position.z)<132;

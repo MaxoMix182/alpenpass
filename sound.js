@@ -142,6 +142,7 @@ function mixer(ctx){
   function passingTraffic(listener,right,traffic){
     const hear=[];
     for (const car of traffic) {
+      if(car.closed)continue;
       const dx=car.position.x-listener.x,dy=car.position.y-listener.y,dz=car.position.z-listener.z;
       const distance2=dx*dx+dy*dy+dz*dz;
       if(distance2<145**2)hear.push({car,dx,dz,distance2});
