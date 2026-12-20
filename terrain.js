@@ -2827,7 +2827,7 @@ async function start() {
     population.update(waterTime.value,dt,driver,races.active);
     animateScenery?.(waterTime.value,population.blockers);
     if(driver.active&&!races.locked)driver.update(dt);
-    if(!races.open)races.update(dt);
+    if(!races.open)races.update(dt,Math.min(frame/1000,.5));
     if(time>=nextExplore){checkDiscoveries();nextExplore=time+140;}
     const factor = driver.active?1:1-Math.exp(-dt*7);
     camera.position.lerp(nextEye, factor);

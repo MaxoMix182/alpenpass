@@ -173,11 +173,11 @@ export function createRaces(scene,driver,events,pavement){
     get open(){return dialog.open;},
     get route(){return active?.points;},
     get nextGate(){return active?.gates[index]?.point;},
-    update(dt){
+    update(dt,frameSeconds=dt){
       if(!active)return;
       if(!driver.active){cancel();return;}
       if(state==='countdown'){
-        countdown=Math.max(0,countdown-dt);
+        countdown=Math.max(0,countdown-frameSeconds);
         if(countdown>0){status.textContent='Start in '+Math.ceil(countdown);return;}
         state='running';
       }else elapsed+=dt;
